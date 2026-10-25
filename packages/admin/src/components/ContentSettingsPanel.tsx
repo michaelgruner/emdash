@@ -1014,13 +1014,17 @@ export const ContentSettingsPanel = React.memo(function ContentSettingsPanel({
 		) : null;
 	}
 
+	const hierarchical = !!manifest?.collections[collection]?.hierarchyRelation;
 	const slugInput = (
 		<Input
 			dir="ltr"
-			label={t`Slug`}
+			label={hierarchical ? t`URL segment` : t`Slug`}
 			data-settings-field="slug"
-			value={slug}
-			onChange={(event) => onSlugChange(event.target.value)}
+			value={hierarchical ? slug.slice(slug.lastIndexOf("/") + 1) : slug}
+			onChange={(event) => {
+				const prefix = hierarchical ? slug.slice(0, slug.lastIndexOf("/") + 1) : "";
+				onSlugChange(prefix + event.target.value);
+			}}
 			placeholder="my-post-slug"
 		/>
 	);

@@ -74,6 +74,7 @@ export interface SchemaCollection {
 	supports: string[];
 	source?: string;
 	urlPattern?: string;
+	hierarchyRelation?: string;
 	/** Published entries require a slug unless this is false. */
 	routable?: boolean;
 	/** Source for the content list's Date column. */
@@ -152,6 +153,7 @@ export interface CreateCollectionInput {
 	admin?: CollectionAdminConfig;
 	supports?: string[];
 	urlPattern?: string;
+	hierarchyRelation?: string;
 	routable?: boolean;
 	hasSeo?: boolean;
 	hidden?: boolean;
@@ -168,6 +170,7 @@ export interface UpdateCollectionInput {
 	admin?: CollectionAdminConfig;
 	supports?: string[];
 	urlPattern?: string;
+	hierarchyRelation?: string;
 	routable?: boolean;
 	/** Source for the content list's Date column. */
 	dateField?: string | null;

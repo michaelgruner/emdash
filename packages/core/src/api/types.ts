@@ -54,6 +54,7 @@ export interface ManifestCollectionDescriptor {
 	supports: string[];
 	hasSeo: boolean;
 	urlPattern?: string;
+	hierarchyRelation?: string;
 	routable?: boolean;
 	titleField?: string;
 	/** Field slug or system timestamp (`publishedAt`, `createdAt`, or `updatedAt`) for the admin list Date column. */

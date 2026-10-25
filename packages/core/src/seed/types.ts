@@ -103,6 +103,7 @@ export interface SeedCollection {
 		| "seo"
 	)[];
 	urlPattern?: string;
+	hierarchyRelation?: string;
 	/** Require a slug before an entry can be published. Defaults to true. */
 	routable?: boolean;
 	/**

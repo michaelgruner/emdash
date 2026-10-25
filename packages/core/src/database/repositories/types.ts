@@ -362,6 +362,7 @@ export type ContentItem = {
 	id: string;
 	type: string;
 	slug: string | null;
+	draftSlug?: string;
 	status: string;
 	data: Record<string, unknown>;
 	authorId: string | null;
