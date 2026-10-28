@@ -133,7 +133,10 @@ function redirectResponse(
 			destination = `${pathAndQuery}${context.url.search}${fragment}`;
 		}
 	}
-	return context.redirect(encodeLocation(destination), code);
+	const response = context.redirect(encodeLocation(destination), code);
+	// A redirect can be removed when its source becomes a live URL again.
+	response.headers.set("Cache-Control", "no-store");
+	return response;
 }
 
 const NON_ASCII = /[^\p{ASCII}]+/gu;
@@ -314,7 +317,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
 		if (match) {
 			const redirected = redirectResponse(context, repo, match);
-			if (redirected) return redirected;
+			if (redirected) {
+				routeCache?.set(false);
+				return redirected;
+			}
 		}
 
 		const response = await next();
