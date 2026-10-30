@@ -145,6 +145,11 @@ import {
 	localMediaFileUrl,
 } from "../lib/media-utils.js";
 import {
+	editablePluginNode,
+	pluginBlockSettings,
+	type PluginContentNode,
+} from "../lib/plugin-content.js";
+import {
 	UnsupportedPortableTextMarksError,
 	findUnsupportedPortableTextMarks,
 } from "../lib/portable-text-marks.js";
@@ -241,6 +246,7 @@ import {
 	resolveIcon,
 } from "./editor/PluginBlockNode";
 import { PORTABLE_TEXT_KEY_ATTR } from "./editor/portableTextIdentity.js";
+import { PluginContainerExtension, PluginContentExtension } from "./editor/PluginContentNode.js";
 import { runTableAction } from "./editor/TableActions.js";
 import { createTableCellSafety, type TablePasteRejection } from "./editor/TableCellSafety.js";
 import { createTableClipboard } from "./editor/TableClipboard.js";
@@ -468,24 +474,37 @@ function insertTopLevelBlock(
 	}
 	const { selection } = tr;
 	const { $from } = selection;
+	let contentDepth = 0;
+	for (let depth = $from.depth; depth > 0; depth--) {
+		if ($from.node(depth).type.name === "pluginContent") {
+			contentDepth = depth;
+			break;
+		}
+	}
+	const blockDepth = contentDepth + 1;
 	const atBlockStart =
 		$from.parentOffset === 0 &&
-		Array.from({ length: $from.depth - 1 }, (_, depth) => $from.index(depth + 1)).every(
-			(index) => index === 0,
-		);
+		Array.from({ length: $from.depth - blockDepth }, (_, depth) =>
+			$from.index(depth + blockDepth),
+		).every((index) => index === 0);
 	let at: number;
 	if (position !== undefined) {
 		at = position;
 		tr.insert(at, block);
 	} else if (
-		$from.depth === 1 &&
+		$from.depth === blockDepth &&
 		$from.parent.type.name === "paragraph" &&
 		!$from.parent.childCount
 	) {
-		at = $from.before(1);
-		tr.replaceWith(at, $from.after(1), block);
+		at = $from.before(blockDepth);
+		tr.replaceWith(at, $from.after(blockDepth), block);
 	} else {
-		at = $from.depth === 0 ? selection.to : atBlockStart ? $from.before(1) : $from.after(1);
+		at =
+			$from.depth === 0
+				? selection.to
+				: atBlockStart
+					? $from.before(blockDepth)
+					: $from.after(blockDepth);
 		tr.insert(at, block);
 	}
 	tr.setSelection(NodeSelection.create(tr.doc, at));
@@ -1165,6 +1184,35 @@ function buildPluginBlockFormValues(
 	return initialValues ? { ...defaults, ...initialValues } : defaults;
 }
 
+function insertPluginBlock(
+	editor: Editor,
+	definition: PluginBlockDef,
+	values: Record<string, unknown>,
+	pluginTypes: ReadonlySet<string>,
+	definitions: PluginBlockDef[],
+	position: number | null,
+): boolean {
+	const { id, ...data } = values;
+	const content = editablePluginNode(
+		{
+			type: "pluginBlock",
+			attrs: { blockType: definition.type, id: typeof id === "string" ? id : "", data },
+		},
+		definition,
+		(body) =>
+			portableTextToProsemirror(body as PortableTextBlock[], pluginTypes, definitions)
+				.content as PluginContentNode[],
+	);
+	const chain = editor.chain().focus();
+	return position === null
+		? chain
+				.command(({ tr }) => prepareBlockInsert(tr))
+				.insertContent(content)
+				.scrollIntoView()
+				.run()
+		: chain.insertContentAt(position, content).run();
+}
+
 function hasPluginBlockFormData(values: Record<string, unknown>): boolean {
 	return Object.values(values).some(
 		(value) => value !== undefined && value !== null && value !== "",
@@ -1207,13 +1255,13 @@ function pluginBlockProblems(
 	values: Record<string, unknown>,
 ): PluginBlockProblems {
 	const fields = block?.fields ?? [];
-	if (fields.length === 0) {
+	if (fields.length === 0 && !block?.content) {
 		const url = typeof values.id === "string" ? values.id.trim() : "";
 		return isEmbeddableUrl(url)
 			? { fields: {} }
 			: { fields: {}, url: msg`Enter a full URL, such as https://example.com.` };
 	}
-	if (!hasPluginBlockFormData(values)) {
+	if (!block?.content && !hasPluginBlockFormData(values)) {
 		return { fields: {}, form: msg`Fill in at least one field.` };
 	}
 	const fieldProblems: Record<string, MessageDescriptor> = {};
@@ -1232,25 +1280,31 @@ type EditedPluginBlock = { key: string } | PositionedPluginBlock;
 
 /** A plugin block followed by position, with the type and ID it had when the modal opened. */
 interface PositionedPluginBlock {
+	nodeType: string;
 	position: MappablePosition | null;
 	blockType: unknown;
 	id: unknown;
 }
 
+function isPluginNode(node: ProseMirrorNode | null): node is ProseMirrorNode {
+	return node !== null && ["pluginBlock", "pluginContainer", "pluginContent"].includes(node.type.name);
+}
+
 function editedPluginBlockAt(editor: Editor, pos: number): EditedPluginBlock | null {
 	const { doc } = editor.state;
 	const node = doc.nodeAt(pos);
-	if (node?.type.name !== "pluginBlock") return null;
+	if (!isPluginNode(node)) return null;
 	const positioned = (): PositionedPluginBlock => ({
 		position: editor.utils.createMappablePosition(pos),
+		nodeType: node.type.name,
 		blockType: node.attrs.blockType,
 		id: node.attrs.id,
 	});
 	const key: unknown = node.attrs[PORTABLE_TEXT_KEY_ATTR];
 	if (typeof key !== "string" || !key) return positioned();
 	let holders = 0;
-	doc.forEach((child) => {
-		if (child.type.name === "pluginBlock" && child.attrs[PORTABLE_TEXT_KEY_ATTR] === key) holders++;
+	doc.descendants((child) => {
+		if (isPluginNode(child) && child.attrs[PORTABLE_TEXT_KEY_ATTR] === key) holders++;
 	});
 	return holders === 1 ? { key } : positioned();
 }
@@ -1258,7 +1312,7 @@ function editedPluginBlockAt(editor: Editor, pos: number): EditedPluginBlock | n
 /**
  * Finds a positioned plugin block again after another client's change, which
  * replaces the whole document: where its position now points while a block of
- * the same type and ID is there, or else the only top-level block of that type
+ * the same type and ID is there, or else the only block of that type
  * and ID.
  */
 function refindPluginBlock(
@@ -1267,13 +1321,13 @@ function refindPluginBlock(
 	position: MappablePosition,
 ): MappablePosition | null {
 	const same = (node: ProseMirrorNode | null) =>
-		node?.type.name === "pluginBlock" &&
+		node?.type.name === block.nodeType &&
 		node.attrs.blockType === block.blockType &&
 		node.attrs.id === block.id;
 	const { doc } = editor.state;
 	if (same(doc.nodeAt(position.position))) return position;
 	const found: number[] = [];
-	doc.forEach((child, offset) => {
+	doc.descendants((child, offset) => {
 		if (same(child)) found.push(offset);
 	});
 	return found.length === 1 ? editor.utils.createMappablePosition(found[0]!) : null;
@@ -1287,17 +1341,14 @@ function findPluginBlock(
 		if (block.position === null) return null;
 		const pos = block.position.position;
 		const node = doc.nodeAt(pos);
-		return node?.type.name === "pluginBlock" ? { node, pos } : null;
+		return node?.type.name === block.nodeType && node.attrs.blockType === block.blockType ? { node, pos } : null;
 	}
-	let pos = 0;
-	for (let index = 0; index < doc.childCount; index++) {
-		const node = doc.child(index);
-		if (node.type.name === "pluginBlock" && node.attrs[PORTABLE_TEXT_KEY_ATTR] === block.key) {
-			return { node, pos };
-		}
-		pos += node.nodeSize;
-	}
-	return null;
+	let match: { node: ProseMirrorNode; pos: number } | null = null;
+	doc.descendants((node, pos) => {
+		if (isPluginNode(node) && node.attrs[PORTABLE_TEXT_KEY_ATTR] === block.key) match = { node, pos };
+		return !match;
+	});
+	return match;
 }
 
 /**
@@ -1374,7 +1425,7 @@ function PluginBlockModal({
 		}
 		// The form is noValidate, so the browser's own checks on fields inside repeater items run here.
 		if (!form.reportValidity()) return;
-		if (block?.fields && block.fields.length > 0) {
+		if (block?.content || (block?.fields && block.fields.length > 0)) {
 			setInsertProblem(onInsert(formValues));
 		} else {
 			const url = typeof formValues.id === "string" ? formValues.id.trim() : "";
@@ -1388,7 +1439,7 @@ function PluginBlockModal({
 	};
 
 	const isEditing = !!initialValues;
-	const hasFields = block?.fields && block.fields.length > 0;
+	const hasFields = !!block?.content || (block?.fields && block.fields.length > 0);
 
 	const dialogSize = hasFields ? "xl" : "sm";
 
@@ -1408,7 +1459,7 @@ function PluginBlockModal({
 					<form ref={focusFormRef} id={formId} noValidate onSubmit={handleSubmit}>
 						<div className="grid gap-5" data-field-invalid={formError ? true : undefined}>
 							{hasFields ? (
-								block.fields!.map((field) => {
+								(block?.fields ?? []).map((field) => {
 									const fieldError = fieldErrors[field.action_id];
 									const errorId = fieldError ? `${formId}-${field.action_id}-error` : undefined;
 									return (
@@ -2608,11 +2659,22 @@ export function PortableTextEditor({
 				deferInsertion: true,
 				command: ({ editor, range }) => {
 					editor.chain().focus().deleteRange(range).run();
-					setPluginBlockModal(block);
+					const settings = pluginBlockSettings(block);
+					if (block.content && !settings.fields?.length) {
+						insertPluginBlock(
+							editor,
+							block,
+							getPluginBlockDefaultValues(block.fields),
+							pluginBlockTypes,
+							pluginBlocks,
+							pendingBlockInsertPosRef.current?.position ?? null,
+						);
+						pendingBlockInsertPosRef.current = null;
+					} else setPluginBlockModal(settings);
 				},
 			};
 			// Declared empty `fields` leave nothing to fill in; omitted `fields` ask for a URL.
-			if (block.fields?.length === 0) {
+			if (!block.content && block.fields?.length === 0) {
 				cmds.push(
 					topLevelInsert(item, (editor, range, position) =>
 						insertTopLevelBlock(
@@ -2634,13 +2696,19 @@ export function PortableTextEditor({
 	// Filter commands by query — accessed via ref so the Suggestion plugin
 	// (created once) always sees the latest command list without needing
 	// the extension to be recreated.
+	const [nestedMediaError, setNestedMediaError] = React.useState(false);
+	const nestedEditorRef = React.useRef<Editor | null>(null);
 	const filterCommandsRef = React.useRef((_q: string): SlashCommandItem[] => []);
 	filterCommandsRef.current = (query: string) => {
+		const nested = nestedEditorRef.current?.isActive("pluginContent");
+		const availableCommands = nested
+			? slashCommands.filter((item) => !["image", "gallery", "video", "section"].includes(item.id))
+			: slashCommands;
 		const text = (label: MessageDescriptor | string) =>
 			typeof label === "string" ? label : t(label);
 		if (!query.trim()) {
 			// The menu groups commands by category, so arrow keys must follow that order.
-			const visible = slashCommands.filter((item) => !item.searchOnly);
+			const visible = availableCommands.filter((item) => !item.searchOnly);
 			const categories = [
 				...new Set(visible.map((item) => text(item.category ?? BASIC_BLOCKS_CATEGORY))),
 			];
@@ -2648,7 +2716,7 @@ export function PortableTextEditor({
 				categories.indexOf(text(item.category ?? BASIC_BLOCKS_CATEGORY));
 			return visible.toSorted((a, b) => rank(a) - rank(b));
 		}
-		return slashCommands
+		return availableCommands
 			.map((item, order) => ({
 				item,
 				order,
@@ -2679,7 +2747,7 @@ export function PortableTextEditor({
 		}
 		try {
 			return {
-				content: portableTextToProsemirror(value || [], pluginBlockTypes),
+				content: portableTextToProsemirror(value || [], pluginBlockTypes, pluginBlocks),
 				tableError: null,
 			};
 		} catch (error) {
@@ -2758,11 +2826,14 @@ export function PortableTextEditor({
 			ImageExtension,
 			ImageUploadExtension.configure({
 				upload: (file, signal) => uploadImageRef.current(file, signal),
+				onBlockedMedia: () => setNestedMediaError(true),
 				// A plugin's own video block replaces the built-in one.
 				acceptsVideo: () => !pluginBlockTypesRef.current.has("video"),
 			}),
 			MarkdownLinkExtension,
 			PluginBlockExtension,
+			PluginContainerExtension,
+			PluginContentExtension.configure({ onBlockedMedia: () => setNestedMediaError(true) }),
 			SubscriptMark,
 			SuperscriptMark,
 			PortableTextTable,
@@ -2858,6 +2929,11 @@ export function PortableTextEditor({
 		content: collaboration ? "" : (initialContent as Parameters<typeof useEditor>[0]["content"]),
 		editable: editorEditable,
 		immediatelyRender: true,
+		onBeforeCreate: ({ editor: instance }) =>
+			registerPluginBlocks(
+				instance as unknown as { storage: Record<string, Record<string, unknown>> },
+				pluginBlocks,
+			),
 		editorProps,
 		onUpdate: ({ editor: updatedEditor }) => reportChange(updatedEditor),
 	});
@@ -2869,6 +2945,7 @@ export function PortableTextEditor({
 		}
 	}, [editor, editorEditable]);
 
+	nestedEditorRef.current = editor;
 	/**
 	 * Takes the line the block insert button typed back out, or only its slash
 	 * from an empty line that was already there. While the line holds only the
@@ -3112,6 +3189,7 @@ export function PortableTextEditor({
 			id: string;
 			data: Record<string, unknown>;
 			pos: number;
+			item?: boolean;
 		}) => {
 			const blockDef = pluginBlocks.find((b) => b.type === attrs.blockType);
 			if (!blockDef) return;
@@ -3123,7 +3201,7 @@ export function PortableTextEditor({
 					? { ...attrs.data, buttons: withButtonKeyField(attrs.data.buttons) }
 					: attrs.data;
 			setPluginBlockInitialValues({ id: attrs.id, ...data });
-			setPluginBlockModal(blockDef);
+			setPluginBlockModal(pluginBlockSettings(blockDef, attrs.item));
 		};
 		return () => {
 			storage.onEditBlock = null;
@@ -3305,33 +3383,21 @@ export function PortableTextEditor({
 							...block.node.attrs,
 							[PORTABLE_TEXT_KEY_ATTR]: block.node.attrs[PORTABLE_TEXT_KEY_ATTR] || generateKey(),
 							id: typeof id === "string" ? id : block.node.attrs.id,
-							data,
+							data: pluginBlockModal.content ? { ...block.node.attrs.data, ...data } : data,
 						});
 						return true;
 					})
 					.run();
 				if (!edited) return msg`This block was deleted, so your changes can't be saved.`;
 			} else {
-				// Inserting a new block
-				const content = {
-					type: "pluginBlock",
-					attrs: {
-						blockType: pluginBlockModal.type,
-						id: typeof id === "string" ? id : "",
-						data,
-					},
-				};
-				const insertPos = pendingBlockInsertPosRef.current?.position ?? null;
-				const chain = editor.chain().focus();
-				if (insertPos === null) {
-					chain
-						.command(({ tr }) => prepareBlockInsert(tr))
-						.insertContent(content)
-						.scrollIntoView()
-						.run();
-				} else {
-					chain.insertContentAt(insertPos, content).run();
-				}
+				insertPluginBlock(
+					editor,
+					pluginBlockModal,
+					{ ...data, id },
+					pluginBlockTypes,
+					pluginBlocks,
+					pendingBlockInsertPosRef.current?.position ?? null,
+				);
 			}
 
 			pendingBlockInsertPosRef.current = null;
@@ -3340,7 +3406,7 @@ export function PortableTextEditor({
 			editingBlockRef.current = null;
 			return undefined;
 		},
-		[editor, pluginBlockModal],
+		[editor, pluginBlockModal, pluginBlocks, pluginBlockTypes, t],
 	);
 
 	React.useEffect(() => {
@@ -3396,7 +3462,7 @@ export function PortableTextEditor({
 			let prosemirrorContent: unknown[];
 			try {
 				prosemirrorContent = withoutTrailingParagraph(
-					portableTextToProsemirror(ptContent, pluginBlockTypes),
+					portableTextToProsemirror(ptContent, pluginBlockTypes, pluginBlocks),
 				);
 			} catch (error) {
 				if (error instanceof UnsupportedPortableTextMarksError) {
@@ -3427,7 +3493,7 @@ export function PortableTextEditor({
 			}
 			pendingBlockInsertPosRef.current = null;
 		},
-		[editor, pluginBlockTypes],
+		[editor, pluginBlockTypes, pluginBlocks],
 	);
 
 	if (tableConversionError) {
@@ -3498,6 +3564,20 @@ export function PortableTextEditor({
 			<div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
 				{tableAnnouncement && <span key={tableAnnouncement.id}>{tableAnnouncement.text}</span>}
 			</div>
+			{nestedMediaError && (
+				<div
+					role="alert"
+					className="mb-3 rounded-lg border border-kumo-line bg-kumo-base p-4 text-sm"
+				>
+					{t`Media cannot be inserted inside components. Insert it in the main document instead.`}
+					<Button
+						variant="ghost"
+						size="sm"
+						className="ms-2"
+						onClick={() => setNestedMediaError(false)}
+					>{t`Dismiss`}</Button>
+				</div>
+			)}
 			{tablePasteError && (
 				<div
 					key={tablePasteError.id}
@@ -5435,7 +5515,7 @@ function EditorToolbar({
 				</ToolbarButton>
 				<ToolbarButton
 					onClick={onInsertImage}
-					disabled={editorState.isInTable}
+					disabled={editorState.isInTable || editor.isActive("pluginContent")}
 					title={t`Insert image`}
 				>
 					<ImageIcon className="h-4 w-4" aria-hidden="true" />

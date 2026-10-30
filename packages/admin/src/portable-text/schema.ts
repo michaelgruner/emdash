@@ -71,12 +71,13 @@ export const PortableTextIdentityExtension = Extension.create({
 					"tableCell",
 					"tableHeader",
 					"pluginBlock",
+					"pluginContainer",
 					"hardBreak",
 				],
 				attributes: { [PORTABLE_TEXT_KEY_ATTR]: hiddenAttribute },
 			},
 			{
-				types: ["pluginBlock"],
+				types: ["pluginBlock", "pluginContainer"],
 				attributes: { [PORTABLE_TEXT_BLOCK_ATTR]: hiddenAttribute },
 			},
 		];

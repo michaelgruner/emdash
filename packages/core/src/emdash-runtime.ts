@@ -4105,6 +4105,11 @@ export class EmDashRuntime {
 					size?: string;
 				}>;
 				portableTextBlocks?: Array<{
+					content?: {
+						field: string;
+						legacyField?: string;
+						items?: { field: string; label: string; titleField?: string };
+					};
 					type: string;
 					label: string;
 					icon?: string;

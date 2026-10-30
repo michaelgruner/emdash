@@ -12,6 +12,8 @@ import {
 	PORTABLE_TEXT_KEY_ATTR,
 	PORTABLE_TEXT_SPAN_MARK,
 } from "../components/editor/portableTextIdentity.js";
+import type { PluginBlockDef } from "../components/editor/PluginBlockNode.js";
+import { editablePluginNode, serializePluginContainer, type PluginContentNode } from "../lib/plugin-content.js";
 import { htmlBlockFields } from "../html-block.js";
 import { normalizeAdjacentLinks } from "../internal/portable-text-links.js";
 import { isVideoBlock, videoBlockFields, videoNodeAttrs } from "../internal/video-block.js";
@@ -790,6 +792,9 @@ function convertPMNode(
 			return result.table;
 		}
 
+		case "pluginContainer":
+			return convertPMNode(serializePluginContainer(node as PluginContentNode, (content) => prosemirrorToPortableText({ type: "doc", content })), path, claimKey);
+
 		case "pluginBlock": {
 			const attrs = node.attrs ?? {};
 			const blockType = typeof attrs.blockType === "string" ? attrs.blockType : "embed";
@@ -1098,6 +1103,7 @@ function isCodeBlock(block: PortableTextBlock): block is PortableTextCodeBlock {
 export function portableTextToProsemirror(
 	blocks: PortableTextBlock[],
 	pluginTypes: ReadonlySet<string> = new Set(),
+	pluginDefinitions: readonly PluginBlockDef[] = [],
 ): {
 	type: "doc";
 	content: unknown[];
@@ -1153,7 +1159,7 @@ export function portableTextToProsemirror(
 			}
 			content.push(convertPTQuote(quoteBlocks));
 		} else {
-			const converted = convertPTBlock(block, `root:${i}`, pluginTypes);
+			const converted = convertPTBlock(block, `root:${i}`, pluginTypes, pluginDefinitions);
 			if (converted) {
 				content.push(converted);
 			}
@@ -1202,6 +1208,7 @@ function convertPTBlock(
 	block: PortableTextBlock,
 	path: string,
 	pluginTypes: ReadonlySet<string>,
+	pluginDefinitions: readonly PluginBlockDef[],
 ): unknown {
 	switch (block._type) {
 		case "block": {
@@ -1332,7 +1339,7 @@ function convertPTBlock(
 		case "gallery": {
 			const galleryBlock = block as { _type: "gallery"; _key: string; [key: string]: unknown };
 			if (!Array.isArray(galleryBlock.images)) {
-				return convertCustomBlock(block);
+				return convertCustomBlock(block, pluginTypes, pluginDefinitions);
 			}
 			return {
 				type: "gallery",
@@ -1358,7 +1365,7 @@ function convertPTBlock(
 						type: "iframeBlock",
 						attrs: attrsWithPortableTextKey({ ...iframeEmbedFromAttrs(block) }, block._key),
 					}
-				: convertCustomBlock(block);
+				: convertCustomBlock(block, pluginTypes, pluginDefinitions);
 
 		case "video":
 			return isVideoBlock(block) && !pluginTypes.has("video")
@@ -1366,7 +1373,7 @@ function convertPTBlock(
 						type: "videoBlock",
 						attrs: attrsWithPortableTextKey(videoNodeAttrs(block), block._key),
 					}
-				: convertCustomBlock(block);
+				: convertCustomBlock(block, pluginTypes, pluginDefinitions);
 
 		case "table": {
 			const result = portableTextTableToProseMirror(block, {
@@ -1382,7 +1389,7 @@ function convertPTBlock(
 		}
 
 		default: {
-			return convertCustomBlock(block);
+			return convertCustomBlock(block, pluginTypes, pluginDefinitions);
 		}
 	}
 }
@@ -1402,18 +1409,41 @@ function convertPTQuote(blocks: PortableTextTextBlock[]): unknown {
 	};
 }
 
-function convertCustomBlock(block: PortableTextBlock): unknown {
+function convertCustomBlock(
+	block: PortableTextBlock,
+	pluginTypes: ReadonlySet<string>,
+	pluginDefinitions: readonly PluginBlockDef[],
+): unknown {
 	const record = block as Record<string, unknown>;
-	return {
+	const definition = pluginDefinitions.find((item) => item.type === block._type);
+	const node = {
 		type: "pluginBlock",
 		attrs: {
 			blockType: block._type,
 			id: attrStr(record.id) ?? attrStr(record.url) ?? "",
-			data: customBlockData(block),
+			data: {
+				...customBlockData(block),
+				...(definition?.content
+					? Object.fromEntries(
+							Object.entries(record).filter(
+								([key]) => key.startsWith("_") && key !== "_type" && key !== "_key",
+							),
+						)
+					: {}),
+			},
 			[PORTABLE_TEXT_KEY_ATTR]: block._key,
 			[PORTABLE_TEXT_BLOCK_ATTR]: block,
 		},
 	};
+	return definition?.content
+		? editablePluginNode(
+				node,
+				definition,
+				(body) =>
+					portableTextToProsemirror(body as PortableTextBlock[], pluginTypes, pluginDefinitions)
+						.content as PluginContentNode[],
+			)
+		: node;
 }
 
 function convertPTList(
