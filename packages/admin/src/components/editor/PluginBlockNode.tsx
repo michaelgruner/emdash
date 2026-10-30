@@ -32,10 +32,10 @@ import type { NodeViewProps } from "@tiptap/react";
 import { ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import * as React from "react";
 
+import { getRegistry } from "../../lib/plugin-content.js";
 import { cn } from "../../lib/utils";
 import { PORTABLE_TEXT_BLOCK_ATTR } from "./portableTextIdentity.js";
 
-const EMPTY_REGISTRY = new Map<string, PluginBlockDef>();
 
 /**
  * Plugin block definition for slash commands
@@ -53,6 +53,12 @@ export interface PluginBlockDef {
 	 * Optional display category in the slash menu. Defaults to "Embeds" when omitted.
 	 */
 	category?: string;
+	/** Editable Portable Text content, optionally inside repeating items. */
+	content?: {
+		field: string;
+		legacyField?: string;
+		items?: { field: string; label: string; titleField?: string };
+	};
 }
 
 // =============================================================================
@@ -74,14 +80,6 @@ export function registerPluginBlocks(
 		const listeners = storage.registryListeners as Set<() => void> | undefined;
 		listeners?.forEach((listener) => listener());
 	}
-}
-
-/** Read the registry from editor storage */
-function getRegistry(editor: {
-	storage: Record<string, Record<string, unknown>>;
-}): Map<string, PluginBlockDef> {
-	const storage = editor.storage.pluginBlock;
-	return (storage?.registry as Map<string, PluginBlockDef>) ?? EMPTY_REGISTRY;
 }
 
 /** Named icon map: icon key → React component */
