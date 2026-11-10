@@ -81,6 +81,20 @@ export function hierarchyPublicationCases(
 	});
 
 	describe("hierarchical publication", () => {
+		it("uses the configured title field for automatically generated hierarchy segments", async () => {
+			const registry = new SchemaRegistry(db);
+			await registry.createField("docs", { slug: "name", label: "Name", type: "string" });
+			await registry.updateCollection("docs", { titleField: "name" });
+			const runtime = createTestRuntime(db);
+			const result = await runtime.handleContentCreate("docs", {
+				data: { name: "Camera Setup", title: "Shared title" },
+				references: { parent: [parent.id] },
+			});
+			expect(result).toMatchObject({
+				success: true,
+				data: { item: { slug: "product/camera-setup" } },
+			});
+		});
 		it("preserves sibling order for inverse references to another relation", async () => {
 			await relations.create({
 				slug: "related",
@@ -225,7 +239,9 @@ export function hierarchyPublicationCases(
 						references: { parent: [target.id] },
 					}),
 				).toMatchObject({ success: true });
-				expect(await runtime.handleContentPublish("docs", child.id)).toMatchObject({ success: true });
+				expect(await runtime.handleContentPublish("docs", child.id)).toMatchObject({
+					success: true,
+				});
 			}
 			expect((await repo.findById("docs", child.id))?.slug).toBe("product/getting-started");
 			const redirects = await db

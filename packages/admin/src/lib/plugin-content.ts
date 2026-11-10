@@ -1,3 +1,6 @@
+import type { Editor } from "@tiptap/core";
+import * as React from "react";
+
 import type { PluginBlockDef } from "../components/editor/PluginBlockNode.js";
 
 const EMPTY_REGISTRY = new Map<string, PluginBlockDef>();
@@ -152,4 +155,24 @@ function contentConfig(value: unknown): PluginBlockDef["content"] {
 		};
 	}
 	return { field: value.field, legacyField: value.legacyField };
+}
+
+export function usePluginRegistry(editor: Editor): Map<string, PluginBlockDef> {
+	// eslint-disable-next-line typescript/no-unsafe-type-assertion -- pluginBlock storage is registered by the editor extension
+	const registryEditor = editor as unknown as { storage: Record<string, Record<string, unknown>> };
+	const subscribe = React.useCallback(
+		(listener: () => void) => {
+			// eslint-disable-next-line typescript/no-unsafe-type-assertion -- PluginBlockExtension initializes this listener set
+			const listeners = registryEditor.storage.pluginBlock?.registryListeners as
+				| Set<() => void>
+				| undefined;
+			listeners?.add(listener);
+			return () => {
+				listeners?.delete(listener);
+			};
+		},
+		[registryEditor],
+	);
+	const getSnapshot = React.useCallback(() => getRegistry(registryEditor), [registryEditor]);
+	return React.useSyncExternalStore(subscribe, getSnapshot);
 }

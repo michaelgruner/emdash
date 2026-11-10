@@ -59,6 +59,7 @@ import { requestCached } from "../../request-cache.js";
 import { isStoragelessFieldRow } from "../../schema/types.js";
 import { FTSManager } from "../../search/fts-manager.js";
 import { isMissingColumnError, isMissingTableError } from "../../utils/db-errors.js";
+import { getSlugSource } from "../../utils/slugify.js";
 import { getBasePath } from "../public-url.js";
 import { decodeRev, encodeRev, validateRev } from "../rev.js";
 import type { ApiResult, ContentListResponse, ContentResponse } from "../types.js";
@@ -212,19 +213,6 @@ function decodeRevisionPrecondition(
 	const decoded = decodeRev(rev);
 	if (!decoded) throw new ContentMutationConflictError("Revision precondition did not match");
 	return decoded;
-}
-
-/**
- * Extract a slug source from content data: the collection's `titleField` when
- * it sets one and the entry has a value for it, otherwise `title`, then `name`.
- * Returns null if no suitable string field is found.
- */
-function getSlugSource(data: Record<string, unknown>, titleField?: string | null): string | null {
-	const configured = titleField ? data[titleField] : undefined;
-	if (typeof configured === "string" && configured.length > 0) return configured;
-	if (typeof data.title === "string" && data.title.length > 0) return data.title;
-	if (typeof data.name === "string" && data.name.length > 0) return data.name;
-	return null;
 }
 
 /** Default SEO values for content without an explicit SEO row */

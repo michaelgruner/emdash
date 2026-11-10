@@ -3,6 +3,7 @@ import * as React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { registerPluginBlocks } from "../../src/components/editor/PluginBlockNode";
 import { PortableTextEditor, type PluginBlockDef } from "../../src/components/PortableTextEditor";
 import { render } from "../utils/render";
 
@@ -55,6 +56,34 @@ async function mount(value: Parameters<typeof PortableTextEditor>[0]["value"]) {
 }
 
 describe("inline component editing", () => {
+	it("refreshes nested component controls when their definitions change", async () => {
+		const { editor, screen } = await mount([
+			{ _type: "tabs", _key: "tabs", panels: [{ _key: "one", body: [paragraph("Body")] }] },
+		]);
+		await expect
+			.element(screen.getByRole("button", { name: "Add Panel", exact: true }))
+			.toBeVisible();
+		registerPluginBlocks(
+			editor as unknown as Parameters<typeof registerPluginBlocks>[0],
+			blocks.map((block) =>
+				block.type === "tabs"
+					? {
+							...block,
+							label: "Sections",
+							content: {
+								field: "body",
+								items: { field: "panels", label: "Section", titleField: "caption" },
+							},
+						}
+					: block,
+			),
+		);
+		await expect
+			.element(screen.getByRole("button", { name: "Add Section", exact: true }))
+			.toBeVisible();
+		await expect.element(screen.getByText("Section", { exact: true })).toBeVisible();
+		expect(editor.state.doc.textContent).toBe("Body");
+	});
 	it("edits nested text with shared undo and keeps component options", async () => {
 		const { editor, onChange } = await mount([
 			{

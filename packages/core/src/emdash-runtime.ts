@@ -178,7 +178,7 @@ import { isMissingTableError } from "./utils/db-errors.js";
 import { hashString } from "./utils/hash.js";
 import { createInitLock, type InitLock, initWithLock } from "./utils/init-lock.js";
 import { createSingleFlightCache, singleFlightCached } from "./utils/single-flight-cache.js";
-import { slugify } from "./utils/slugify.js";
+import { getSlugSource, slugify } from "./utils/slugify.js";
 import { COMMIT, VERSION } from "./version.js";
 
 const LEADING_SLASH_PATTERN = /^\//;
@@ -4597,7 +4597,7 @@ export class EmDashRuntime {
 				const segment = validateSlugSegment(
 					body.slugSegment ??
 						body.slug?.split("/").at(-1) ??
-						slugify(typeof body.data.title === "string" ? body.data.title : ""),
+						slugify(getSlugSource(body.data, collectionInfo.titleField) ?? ""),
 				);
 				const slug = await resolveDraftHierarchySlug(
 					this.db,
