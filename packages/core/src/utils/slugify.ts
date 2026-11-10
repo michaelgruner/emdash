@@ -15,3 +15,19 @@ export function decodeSlug(raw: string | undefined): string | undefined {
 		return undefined;
 	}
 }
+
+/**
+ * Extract a slug source from content data: the collection's `titleField` when
+ * it sets one and the entry has a value for it, otherwise `title`, then `name`.
+ * Returns null if no suitable string field is found.
+ */
+export function getSlugSource(
+	data: Record<string, unknown>,
+	titleField?: string | null,
+): string | null {
+	const configured = titleField ? data[titleField] : undefined;
+	if (typeof configured === "string" && configured.length > 0) return configured;
+	if (typeof data.title === "string" && data.title.length > 0) return data.title;
+	if (typeof data.name === "string" && data.name.length > 0) return data.name;
+	return null;
+}

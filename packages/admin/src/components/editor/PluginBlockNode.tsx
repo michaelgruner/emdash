@@ -32,10 +32,9 @@ import type { NodeViewProps } from "@tiptap/react";
 import { ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import * as React from "react";
 
-import { getRegistry } from "../../lib/plugin-content.js";
+import { usePluginRegistry } from "../../lib/plugin-content.js";
 import { cn } from "../../lib/utils";
 import { PORTABLE_TEXT_BLOCK_ATTR } from "./portableTextIdentity.js";
-
 
 /**
  * Plugin block definition for slash commands
@@ -198,21 +197,7 @@ function PluginBlockNodeView({
 		typeof node.attrs.data === "object" && node.attrs.data !== null
 			? (node.attrs.data as Record<string, unknown>)
 			: {};
-	const registryEditor = editor as unknown as { storage: Record<string, Record<string, unknown>> };
-	const subscribe = React.useCallback(
-		(listener: () => void) => {
-			const listeners = registryEditor.storage.pluginBlock?.registryListeners as
-				| Set<() => void>
-				| undefined;
-			listeners?.add(listener);
-			return () => {
-				listeners?.delete(listener);
-			};
-		},
-		[registryEditor],
-	);
-	const getSnapshot = React.useCallback(() => getRegistry(registryEditor), [registryEditor]);
-	const registry = React.useSyncExternalStore(subscribe, getSnapshot);
+	const registry = usePluginRegistry(editor);
 	const { Icon, label, color, placeholder, placeholderFallback } = getEmbedMeta(
 		blockType,
 		registry,

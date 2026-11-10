@@ -3293,6 +3293,11 @@ msgstr "पूर्ण साइनअप"
 msgid "Component"
 msgstr "अवयव"
 
+#: packages/admin/src/components/editor/PluginContentNode.tsx:98
+#: packages/admin/src/components/editor/PluginContentNode.tsx:99
+msgid "Component settings"
+msgstr ""
+
 #: packages/admin/src/components/FieldEditor.tsx:701
 msgid "Configure Field"
 msgstr "फ़ील्ड कॉन्फ़िगर करें"
@@ -7647,6 +7652,10 @@ msgstr ""
 msgid "Inline Code"
 msgstr "इनलाइन कोड"
 
+#: packages/admin/src/components/PortableTextEditor.tsx:2831
+msgid "Insert"
+msgstr ""
+
 #. placeholder {0}: block?.label || ""
 #: packages/admin/src/components/PortableTextEditor.tsx:2694
 msgid "Insert {0}"
@@ -7868,6 +7877,11 @@ msgstr "आइटम जोड़ा गया"
 #: packages/admin/src/components/MenuEditor.tsx:223
 msgid "Item deleted"
 msgstr "आइटम हटा दिया गया"
+
+#: packages/admin/src/components/editor/PluginContentNode.tsx:226
+#: packages/admin/src/components/editor/PluginContentNode.tsx:227
+msgid "Item settings"
+msgstr ""
 
 #: packages/admin/src/components/MenuEditor.tsx:241
 msgid "Item updated"
@@ -8639,6 +8653,10 @@ msgstr "एमडीएक्स"
 #: packages/admin/src/components/WordPressImport.tsx:1388
 msgid "Media"
 msgstr "मीडिया"
+
+#: packages/admin/src/components/PortableTextEditor.tsx:4700
+msgid "Media cannot be inserted inside components. Insert it in the main document instead."
+msgstr ""
 
 #: packages/admin/src/components/MediaDetailPanel.tsx:1120
 msgid "Media details"
@@ -10244,23 +10262,26 @@ msgid "Pattern (Regex)"
 msgstr "पैटर्न (रेगेक्स)"
 
 #. placeholder {0}: "{slug}"
-#. placeholder {1}: "{slug}"
-#. placeholder {2}: "{id}"
-#. placeholder {3}: "{year}"
-#. placeholder {4}: "{month}"
-#. placeholder {5}: "{day}"
-#. placeholder {6}: "{hour}"
-#. placeholder {7}: "{minute}"
-#. placeholder {8}: "{second}"
-#. placeholder {9}: "/{year}/{month}/{day}/{slug}.html"
-#: packages/admin/src/components/ContentTypeEditor.tsx:557
-msgid "Pattern for generating URLs, e.g. /blog/{0}. Tokens: {1}, {2}, and date tokens {3}/{4}/{5} (also {6}/{7}/{8}) from the publish date — e.g. {9} for WordPress-style permalinks."
+#. placeholder {1}: "{path}"
+#. placeholder {2}: "{slug}"
+#. placeholder {3}: "{path}"
+#. placeholder {4}: "{id}"
+#. placeholder {5}: "{year}"
+#. placeholder {6}: "{month}"
+#. placeholder {7}: "{day}"
+#. placeholder {8}: "{hour}"
+#. placeholder {9}: "{minute}"
+#. placeholder {10}: "{second}"
+#. placeholder {11}: "/{year}/{month}/{day}/{slug}.html"
+#: packages/admin/src/components/ContentTypeEditor.tsx:558
+msgid "Pattern for generating URLs, e.g. /blog/{0} or /products/{1} for hierarchical content. Tokens: {2}, {3}, {4}, and date tokens {5}/{6}/{7} (also {8}/{9}/{10}) from the publish date — e.g. {11} for WordPress-style permalinks."
 msgstr ""
 
 #. placeholder {0}: "{slug}"
-#: packages/admin/src/components/ContentTypeEditor.tsx:548
-msgid "Pattern must include a {0} placeholder"
-msgstr "पैटर्न में {0} प्लेसहोल्डर शामिल होना चाहिए"
+#. placeholder {1}: "{path}"
+#: packages/admin/src/components/ContentTypeEditor.tsx:549
+msgid "Pattern must include a {0} or {1} placeholder"
+msgstr ""
 
 #: packages/admin/src/components/settings/MediaUsageSettings.tsx:593
 msgid "Pause other tools that update content."
@@ -11138,6 +11159,11 @@ msgstr "{label} हटाएं"
 msgid "Remove assignment"
 msgstr ""
 
+#: packages/admin/src/components/editor/PluginContentNode.tsx:109
+#: packages/admin/src/components/editor/PluginContentNode.tsx:110
+msgid "Remove component"
+msgstr ""
+
 #: packages/admin/src/components/ImageFieldRenderer.tsx:452
 msgid "Remove dark mode variant"
 msgstr ""
@@ -11166,6 +11192,11 @@ msgstr "छवि हटाएं {0}"
 
 #: packages/admin/src/components/editor/ImageDetailPanel.tsx:356
 msgid "Remove image?"
+msgstr ""
+
+#: packages/admin/src/components/editor/PluginContentNode.tsx:252
+#: packages/admin/src/components/editor/PluginContentNode.tsx:253
+msgid "Remove item"
 msgstr ""
 
 #. placeholder {0}: index + 1
@@ -13957,6 +13988,10 @@ msgstr ""
 msgid "This collection is defined in code. Some settings cannot be changed here. Edit your live.config.ts file to modify the schema."
 msgstr "इस संग्रह को कोड में परिभाषित किया गया है। यहां कुछ सेटिंग्स नहीं बदली जा सकतीं. स्कीमा को संशोधित करने के लिए अपनी Live.config.ts फ़ाइल संपादित करें।"
 
+#: packages/admin/src/components/PortableTextEditor.tsx:4514
+msgid "This component changed or was removed. Close settings and select it again."
+msgstr ""
+
 #: packages/admin/src/components/PortableTextEditor.tsx:4523
 msgid "This content cannot be edited safely"
 msgstr ""
@@ -15051,6 +15086,10 @@ msgstr ""
 #: packages/admin/src/components/ContentTypeEditor.tsx:540
 msgid "URL Pattern"
 msgstr "URL पैटर्न"
+
+#: packages/admin/src/components/ContentSettingsPanel.tsx:1088
+msgid "URL segment"
+msgstr ""
 
 #: packages/admin/src/components/Widgets.tsx:140
 msgid "URL template (e.g. /blog/:slug)"

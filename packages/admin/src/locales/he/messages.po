@@ -3294,6 +3294,11 @@ msgstr "השלמת הרשמה"
 msgid "Component"
 msgstr "רכיב"
 
+#: packages/admin/src/components/editor/PluginContentNode.tsx:98
+#: packages/admin/src/components/editor/PluginContentNode.tsx:99
+msgid "Component settings"
+msgstr ""
+
 #: packages/admin/src/components/FieldEditor.tsx:701
 msgid "Configure Field"
 msgstr "הגדרת שדה"
@@ -7648,6 +7653,10 @@ msgstr "בלוקים בתוך הדף מקבלים את העיצוב של האת�
 msgid "Inline Code"
 msgstr "קוד בתוך שורה"
 
+#: packages/admin/src/components/PortableTextEditor.tsx:2831
+msgid "Insert"
+msgstr ""
+
 #. placeholder {0}: block?.label || ""
 #: packages/admin/src/components/PortableTextEditor.tsx:2694
 msgid "Insert {0}"
@@ -7869,6 +7878,11 @@ msgstr "הפריט נוסף"
 #: packages/admin/src/components/MenuEditor.tsx:223
 msgid "Item deleted"
 msgstr "הפריט נמחק"
+
+#: packages/admin/src/components/editor/PluginContentNode.tsx:226
+#: packages/admin/src/components/editor/PluginContentNode.tsx:227
+msgid "Item settings"
+msgstr ""
 
 #: packages/admin/src/components/MenuEditor.tsx:241
 msgid "Item updated"
@@ -8640,6 +8654,10 @@ msgstr "תחביר MDX"
 #: packages/admin/src/components/WordPressImport.tsx:1388
 msgid "Media"
 msgstr "מדיה"
+
+#: packages/admin/src/components/PortableTextEditor.tsx:4700
+msgid "Media cannot be inserted inside components. Insert it in the main document instead."
+msgstr ""
 
 #: packages/admin/src/components/MediaDetailPanel.tsx:1120
 msgid "Media details"
@@ -10245,23 +10263,26 @@ msgid "Pattern (Regex)"
 msgstr "תבנית (Regex)"
 
 #. placeholder {0}: "{slug}"
-#. placeholder {1}: "{slug}"
-#. placeholder {2}: "{id}"
-#. placeholder {3}: "{year}"
-#. placeholder {4}: "{month}"
-#. placeholder {5}: "{day}"
-#. placeholder {6}: "{hour}"
-#. placeholder {7}: "{minute}"
-#. placeholder {8}: "{second}"
-#. placeholder {9}: "/{year}/{month}/{day}/{slug}.html"
-#: packages/admin/src/components/ContentTypeEditor.tsx:557
-msgid "Pattern for generating URLs, e.g. /blog/{0}. Tokens: {1}, {2}, and date tokens {3}/{4}/{5} (also {6}/{7}/{8}) from the publish date — e.g. {9} for WordPress-style permalinks."
-msgstr "תבנית ליצירת כתובות URL, למשל /blog/{0}. אסימונים: {1}, {2} ואסימוני תאריך {3}/{4}/{5} (וגם {6}/{7}/{8}) מתאריך הפרסום — למשל {9} לקישורים קבועים בסגנון WordPress."
+#. placeholder {1}: "{path}"
+#. placeholder {2}: "{slug}"
+#. placeholder {3}: "{path}"
+#. placeholder {4}: "{id}"
+#. placeholder {5}: "{year}"
+#. placeholder {6}: "{month}"
+#. placeholder {7}: "{day}"
+#. placeholder {8}: "{hour}"
+#. placeholder {9}: "{minute}"
+#. placeholder {10}: "{second}"
+#. placeholder {11}: "/{year}/{month}/{day}/{slug}.html"
+#: packages/admin/src/components/ContentTypeEditor.tsx:558
+msgid "Pattern for generating URLs, e.g. /blog/{0} or /products/{1} for hierarchical content. Tokens: {2}, {3}, {4}, and date tokens {5}/{6}/{7} (also {8}/{9}/{10}) from the publish date — e.g. {11} for WordPress-style permalinks."
+msgstr ""
 
 #. placeholder {0}: "{slug}"
-#: packages/admin/src/components/ContentTypeEditor.tsx:548
-msgid "Pattern must include a {0} placeholder"
-msgstr "התבנית חייבת לכלול מציין מקום {0}"
+#. placeholder {1}: "{path}"
+#: packages/admin/src/components/ContentTypeEditor.tsx:549
+msgid "Pattern must include a {0} or {1} placeholder"
+msgstr ""
 
 #: packages/admin/src/components/settings/MediaUsageSettings.tsx:593
 msgid "Pause other tools that update content."
@@ -11139,6 +11160,11 @@ msgstr "הסרת {label}"
 msgid "Remove assignment"
 msgstr "הסרת שיוך"
 
+#: packages/admin/src/components/editor/PluginContentNode.tsx:109
+#: packages/admin/src/components/editor/PluginContentNode.tsx:110
+msgid "Remove component"
+msgstr ""
+
 #: packages/admin/src/components/ImageFieldRenderer.tsx:452
 msgid "Remove dark mode variant"
 msgstr "הסרת גרסה למצב כהה"
@@ -11168,6 +11194,11 @@ msgstr "הסרת תמונה {0}"
 #: packages/admin/src/components/editor/ImageDetailPanel.tsx:356
 msgid "Remove image?"
 msgstr "להסיר תמונה?"
+
+#: packages/admin/src/components/editor/PluginContentNode.tsx:252
+#: packages/admin/src/components/editor/PluginContentNode.tsx:253
+msgid "Remove item"
+msgstr ""
 
 #. placeholder {0}: index + 1
 #: packages/admin/src/components/PortableTextEditor.tsx:3137
@@ -13958,6 +13989,10 @@ msgstr "הקוד הזה אינו תקין או שכבר נעשה בו שימוש
 msgid "This collection is defined in code. Some settings cannot be changed here. Edit your live.config.ts file to modify the schema."
 msgstr "אוסף זה מוגדר בקוד. לא ניתן לשנות כאן חלק מההגדרות. ערכו את הקובץ live.config.ts שלכם כדי לשנות את הסכמה."
 
+#: packages/admin/src/components/PortableTextEditor.tsx:4514
+msgid "This component changed or was removed. Close settings and select it again."
+msgstr ""
+
 #: packages/admin/src/components/PortableTextEditor.tsx:4523
 msgid "This content cannot be edited safely"
 msgstr "לא ניתן לערוך תוכן זה בבטחה"
@@ -15052,6 +15087,10 @@ msgstr "URL ושפה"
 #: packages/admin/src/components/ContentTypeEditor.tsx:540
 msgid "URL Pattern"
 msgstr "תבנית URL"
+
+#: packages/admin/src/components/ContentSettingsPanel.tsx:1088
+msgid "URL segment"
+msgstr ""
 
 #: packages/admin/src/components/Widgets.tsx:140
 msgid "URL template (e.g. /blog/:slug)"

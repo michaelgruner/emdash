@@ -34,6 +34,37 @@ const paragraph = (text: string) => ({
 });
 
 describe("editable plugin content", () => {
+	it("keeps consecutive quote paragraphs together inside a nested component", () => {
+		const input = [
+			{
+				_type: "callout",
+				_key: "quote-container",
+				body: [
+					{ ...paragraph("First quote paragraph"), style: "blockquote" },
+					{ ...paragraph("Second quote paragraph"), style: "blockquote" },
+				],
+			},
+		];
+		const doc = toEditor(input, types, definitions);
+		expect(doc.content[0]).toMatchObject({
+			type: "pluginContainer",
+			content: [
+				{
+					type: "pluginContent",
+					content: [
+						{
+							type: "blockquote",
+							content: [
+								{ type: "paragraph", content: [{ text: "First quote paragraph" }] },
+								{ type: "paragraph", content: [{ text: "Second quote paragraph" }] },
+							],
+						},
+					],
+				},
+			],
+		});
+		expect(toPortableText(doc)).toEqual(input);
+	});
 	it("round-trips nested containers, formatted links, code, and unknown metadata", () => {
 		const input = [
 			{

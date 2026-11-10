@@ -12,7 +12,7 @@ import {
 	useEditorState,
 } from "@tiptap/react";
 
-import { getRegistry, pluginBlockSettings } from "../../lib/plugin-content.js";
+import { usePluginRegistry, pluginBlockSettings } from "../../lib/plugin-content.js";
 import { getLocaleDir } from "../../locales/config.js";
 
 function nestedMedia(doc: ProseMirrorNode) {
@@ -63,9 +63,7 @@ function jsonAttribute(name: string, fallback: unknown) {
 
 function PluginContainerView({ node, editor, getPos, deleteNode }: NodeViewProps) {
 	const { t, i18n } = useLingui();
-	const registry = getRegistry(
-		editor as unknown as { storage: Record<string, Record<string, unknown>> },
-	);
+	const registry = usePluginRegistry(editor);
 	const definition = registry.get(node.attrs.blockType);
 	const config = definition?.content;
 	const repeater = definition?.fields?.find(
@@ -169,9 +167,7 @@ function PluginContentView({ node, editor, getPos, deleteNode }: NodeViewProps) 
 			return { index: current?.index ?? 0, count: current?.parent.childCount ?? 0 };
 		},
 	});
-	const definition = getRegistry(
-		editor as unknown as { storage: Record<string, Record<string, unknown>> },
-	).get(node.attrs.blockType);
+	const definition = usePluginRegistry(editor).get(node.attrs.blockType);
 	const items = definition?.content?.items;
 	const title = items?.titleField ? node.attrs.data?.[items.titleField] : undefined;
 	const repeater = definition?.fields?.find(
