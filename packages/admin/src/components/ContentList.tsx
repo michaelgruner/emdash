@@ -51,6 +51,7 @@ import { useDebouncedValue } from "../lib/hooks.js";
 import { inlineLabel } from "../lib/inline-label.js";
 import { usePluginAdmins } from "../lib/plugin-context.js";
 import { contentUrl } from "../lib/url.js";
+import type { HierarchyRow } from "../lib/use-content-hierarchy.js";
 import { cn, formatDate, parseTimestamp } from "../lib/utils.js";
 import { getLocaleDir } from "../locales/config.js";
 import { useDateLocale } from "../locales/date-locale.js";
@@ -121,6 +122,8 @@ export const EMPTY_DATE_FILTER: ContentDateFilter = { field: "createdAt", from: 
 type RowRequest = (id: string) => Promise<unknown> | void;
 
 export interface ContentListProps {
+	hierarchy?: { rows: ReadonlyMap<string, HierarchyRow>; toggle: (id: string) => void };
+	onRestoreHierarchy?: () => void;
 	collection: string;
 	collectionLabel: string;
 	items: ContentItem[];
@@ -273,6 +276,8 @@ function formatDateOnly(date: Date | undefined): string {
  * Content list view with table display and trash tab
  */
 export function ContentList({
+	hierarchy,
+	onRestoreHierarchy,
 	collection,
 	collectionLabel,
 	items,
@@ -597,6 +602,13 @@ export function ContentList({
 									locale={activeLocale ?? undefined}
 								/>
 							)}
+							{onRestoreHierarchy && (
+								<Button
+									size="sm"
+									variant="secondary"
+									onClick={onRestoreHierarchy}
+								>{t`Restore hierarchy order`}</Button>
+							)}
 						</TableToolbar>
 					)}
 
@@ -886,6 +898,8 @@ export function ContentList({
 								paginatedItems.map((item) => (
 									<ContentListItem
 										key={item.id}
+										hierarchyRow={hierarchy?.rows.get(item.id)}
+										toggleBranch={hierarchy?.toggle}
 										item={item}
 										visibleItems={paginatedItems}
 										collection={collection}
@@ -958,6 +972,11 @@ export function ContentList({
 					{pagination && pagination.totalCount > 0 && (
 						<ListPaginationFooter
 							key="all"
+							formatRange={
+								hierarchy
+									? (range, count) => t`Showing ${range} of ${count} top-level entries`
+									: undefined
+							}
 							pagination={pagination}
 							pageSizes={CONTENT_LIST_PAGE_SIZES}
 							label={t`${collectionLabel} pagination`}
@@ -1519,6 +1538,8 @@ function renderItemCount({
 }
 
 interface ContentListItemProps {
+	hierarchyRow?: HierarchyRow;
+	toggleBranch?: (id: string) => void;
 	item: ContentItem;
 	visibleItems: readonly ContentItem[];
 	collection: string;
@@ -1538,6 +1559,8 @@ interface ContentListItemProps {
 }
 
 function ContentListItem({
+	hierarchyRow,
+	toggleBranch,
 	item,
 	visibleItems,
 	collection,
@@ -1580,6 +1603,17 @@ function ContentListItem({
 	const localeChip = showLocale && <LocaleChip locale={item.locale} />;
 	const formattedDate = <bdi>{formatDate(date, lingui.locale)}</bdi>;
 
+	const editLink = (
+		<Link
+			to="/content/$collection/$id"
+			params={{ collection, id: item.id }}
+			search={{ locale: item.locale }}
+			className="font-medium hover:text-kumo-link"
+		>
+			{title}
+		</Link>
+	);
+
 	return (
 		<tr data-selected={selected || undefined}>
 			{selectable && (
@@ -1592,14 +1626,34 @@ function ContentListItem({
 				</td>
 			)}
 			<td>
-				<Link
-					to="/content/$collection/$id"
-					params={{ collection, id: item.id }}
-					search={{ locale: item.locale }}
-					className={rowTitleClassName}
-				>
-					{title}
-				</Link>
+				{hierarchyRow ? (
+					<div
+						className="flex items-center gap-1"
+						style={{ paddingInlineStart: `${hierarchyRow.depth * 1.25}rem` }}
+					>
+						{item.hasChildren ? (
+							<button
+								type="button"
+								className="inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-brand"
+								aria-label={hierarchyRow.expanded ? t`Collapse ${title}` : t`Expand ${title}`}
+								aria-expanded={hierarchyRow.expanded}
+								aria-busy={hierarchyRow.loading || undefined}
+								onClick={() => toggleBranch?.(item.id)}
+							>
+								{hierarchyRow.expanded ? (
+									<CaretDown aria-hidden="true" />
+								) : (
+									<CaretNext aria-hidden="true" />
+								)}
+							</button>
+						) : (
+							<span className="size-6 shrink-0" aria-hidden="true" />
+						)}
+						{editLink}
+					</div>
+				) : (
+					editLink
+				)}
 				<RowMeta priority="tertiary">
 					{statusBadge}
 					{localeChip}

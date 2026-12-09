@@ -19,6 +19,7 @@ interface ListPaginationFooterProps {
 	pageSizes: number[];
 	/** Accessible name of the pagination navigation. */
 	label: string;
+	formatRange?: (range: string, total: number) => string;
 }
 
 /**
@@ -26,7 +27,12 @@ interface ListPaginationFooterProps {
  * Render it as the last child of a `flex min-h-full flex-col` page so short
  * lists keep it at the bottom of the viewport.
  */
-export function ListPaginationFooter({ pagination, pageSizes, label }: ListPaginationFooterProps) {
+export function ListPaginationFooter({
+	pagination,
+	pageSizes,
+	label,
+	formatRange,
+}: ListPaginationFooterProps) {
 	const { t } = useLingui();
 	const paginationRootRef = React.useRef<HTMLElement>(null);
 	const requestRef = React.useRef<{
@@ -116,7 +122,11 @@ export function ListPaginationFooter({ pagination, pageSizes, label }: ListPagin
 			>
 				<Pagination.Info className="min-w-fit">
 					{({ pageShowingRange, totalCount }) => (
-						<span role="status">{t`Showing ${pageShowingRange} of ${totalCount ?? 0}`}</span>
+						<span role="status">
+							{formatRange
+								? formatRange(pageShowingRange, totalCount ?? 0)
+								: t`Showing ${pageShowingRange} of ${totalCount ?? 0}`}
+						</span>
 					)}
 				</Pagination.Info>
 				<Pagination.Separator className="hidden sm:block" />

@@ -190,6 +190,7 @@ import {
 	withAutosavedDraft,
 } from "./lib/revision-list-cache.js";
 import { sanitizeRedirectUrl } from "./lib/url";
+import { useContentHierarchy } from "./lib/use-content-hierarchy.js";
 import { usePagedQuery } from "./lib/use-paged-query";
 import { useEntryLock } from "./lib/useEntryLock";
 import { BylineSchemaPage } from "./routes/byline-schema";
@@ -698,11 +699,20 @@ function ContentListPage() {
 		enabled: !!manifest && canFilterByAuthor,
 	});
 
+	const browseHierarchy =
+		!!manifest?.collections[collection]?.hierarchyRelation &&
+		!searchTerm &&
+		statusFilter === "all" &&
+		!authorFilter &&
+		!dateApiParams &&
+		!bylineApiParams &&
+		!sortOverride;
 	const contentList = usePagedQuery({
 		scope: ["content", collection],
 		queryKey: [
 			{
 				locale: activeLocale,
+				browseHierarchy,
 				sort,
 				search: searchTerm,
 				status: statusFilter,
@@ -716,8 +726,9 @@ function ContentListPage() {
 				locale: activeLocale,
 				page,
 				limit: perPage,
-				orderBy: sort.field,
-				order: sort.direction,
+				hierarchyParent: browseHierarchy ? "root" : undefined,
+				orderBy: browseHierarchy ? undefined : sort.field,
+				order: browseHierarchy ? undefined : sort.direction,
 				search: searchTerm || undefined,
 				status: statusFilter === "all" ? undefined : statusFilter,
 				authorId: authorFilter || undefined,
@@ -727,6 +738,13 @@ function ContentListPage() {
 		pageSizes: CONTENT_LIST_PAGE_SIZES,
 		enabled: !!manifest,
 	});
+
+	const tree = useContentHierarchy(
+		collection,
+		activeLocale,
+		contentList.items,
+		browseHierarchy && !contentList.query.isPlaceholderData,
+	);
 
 	// A failed trash request (subscribers can't read the trash) only hides the
 	// trash rows; it never replaces the list with an error screen.
@@ -867,8 +885,9 @@ function ContentListPage() {
 		return <NotFoundPage message={t`Collection "${collection}" not found`} />;
 	}
 
-	if (contentList.query.error) {
-		return <ErrorScreen error={contentList.query.error.message} />;
+	const listError = contentList.query.error ?? tree.error;
+	if (listError) {
+		return <ErrorScreen error={listError.message} />;
 	}
 
 	const listColumns = (collectionConfig.listColumns ?? []).flatMap((slug) => {
@@ -897,7 +916,13 @@ function ContentListPage() {
 		<ContentList
 			collection={collection}
 			collectionLabel={collectionConfig.label}
-			items={contentList.items}
+			items={
+				browseHierarchy && !contentList.query.isPlaceholderData ? tree.items : contentList.items
+			}
+			hierarchy={browseHierarchy ? tree : undefined}
+			onRestoreHierarchy={
+				collectionConfig.hierarchyRelation && sortOverride ? () => setSortOverride(null) : undefined
+			}
 			pagination={contentList.pagination}
 			listColumns={listColumns}
 			trashedItems={trash.items}
@@ -917,7 +942,7 @@ function ContentListPage() {
 			urlPattern={collectionConfig.urlPattern}
 			titleField={collectionConfig.titleField}
 			dateField={collectionConfig.dateField}
-			sort={sort}
+			sort={browseHierarchy ? undefined : sort}
 			onSortChange={setSortOverride}
 			onSearchChange={setSearchTerm}
 			statusFilter={statusFilter}

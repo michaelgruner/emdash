@@ -763,6 +763,47 @@ export class ContentRepository {
 		return this.mapRow(type, row);
 	}
 
+	/** Page through one level of a collection's saved hierarchy. */
+	async findHierarchySiblings(
+		type: string,
+		relationId: string,
+		parent: string,
+		options: { limit: number; offset: number; status?: string; locale?: string },
+	) {
+		const table = sql.ref(getTableName(type));
+		const hierarchy = sql`WITH visible AS (
+            SELECT id, COALESCE(translation_group, id) AS entry_group FROM ${table}
+            WHERE deleted_at IS NULL
+            ${options.status ? sql`AND status = ${options.status}` : sql``}
+            ${options.locale ? sql`AND locale = ${options.locale}` : sql``}
+        ), edges AS (
+            SELECT p.id AS parent_id, c.id AS child_id, e.sort_order
+            FROM _emdash_content_references e
+            JOIN visible p ON p.entry_group = e.parent_group
+            JOIN visible c ON c.entry_group = e.child_group
+            WHERE e.relation_id = ${relationId}
+        ), siblings AS (
+            SELECT v.id, e.sort_order FROM visible v LEFT JOIN edges e ON e.child_id = v.id
+            WHERE ${parent === "root" ? sql`e.parent_id IS NULL` : sql`e.parent_id = ${parent}`}
+        )`;
+		const rows = await sql<Record<string, unknown>>`${hierarchy}
+            SELECT entry.*, EXISTS (SELECT 1 FROM edges WHERE parent_id = s.id) AS hierarchy_has_children
+            FROM siblings s JOIN ${table} entry ON entry.id = s.id
+            ORDER BY s.sort_order, entry.id LIMIT ${options.limit} OFFSET ${options.offset}`.execute(
+			this.db,
+		);
+		const count = await sql<{
+			total: number;
+		}>`${hierarchy} SELECT COUNT(*) AS total FROM siblings`.execute(this.db);
+		return {
+			items: rows.rows.map(({ hierarchy_has_children, ...row }) => ({
+				...this.mapRow(type, row),
+				hasChildren: Boolean(hierarchy_has_children),
+			})),
+			total: Number(count.rows[0].total),
+		};
+	}
+
 	async findManyByIds(
 		type: string,
 		ids: string[],

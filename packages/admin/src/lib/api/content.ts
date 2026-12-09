@@ -38,6 +38,7 @@ export interface ContentSeo {
 }
 
 export interface ContentItem {
+	hasChildren?: boolean;
 	id: string;
 	type: string;
 	slug: string | null;
@@ -177,6 +178,7 @@ export type ContentDateField = "createdAt" | "updatedAt" | "publishedAt";
 export async function fetchContentList(
 	collection: string,
 	options?: {
+		hierarchyParent?: string;
 		cursor?: string;
 		/** 1-based page number; use instead of `cursor` for numbered pages with a `total`. */
 		page?: number;
@@ -212,6 +214,7 @@ export async function fetchContentList(
 	},
 ): Promise<FindManyResult<ContentItem>> {
 	const params = new URLSearchParams();
+	if (options?.hierarchyParent) params.set("hierarchyParent", options.hierarchyParent);
 	if (options?.cursor) params.set("cursor", options.cursor);
 	if (options?.page !== undefined) params.set("page", String(options.page));
 	if (options?.limit) params.set("limit", String(options.limit));

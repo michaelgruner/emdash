@@ -2,7 +2,7 @@ import type { Kysely } from "kysely";
 import { sql } from "kysely";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { handleContentPublish } from "../../src/api/handlers/content.js";
+import { handleContentList, handleContentPublish } from "../../src/api/handlers/content.js";
 import { handleContentUnpublish, handleContentDelete } from "../../src/api/handlers/content.js";
 import { handleSchemaCollectionUpdate } from "../../src/api/handlers/schema.js";
 import { encodeRev } from "../../src/api/rev.js";
@@ -81,6 +81,45 @@ export function hierarchyPublicationCases(
 	});
 
 	describe("hierarchical publication", () => {
+		it("pages roots independently from children and follows the authorized, saved sibling order", async () => {
+			const draft = await repo.create({
+				type: "docs",
+				slug: "setup",
+				status: "draft",
+				data: { title: "Getting started" },
+			});
+			await relations.setChildren("tree", parent.translationGroup!, [
+				draft.translationGroup!,
+				child.translationGroup!,
+			]);
+			const list = (hierarchyParent: string, status?: string, page = 1) =>
+				handleContentList(db, "docs", { hierarchyParent, page, limit: 1, status });
+			expect(await list("root")).toMatchObject({
+				success: true,
+				data: { total: 1, items: [{ id: parent.id, hasChildren: true }] },
+			});
+			expect(await list(parent.id)).toMatchObject({
+				success: true,
+				data: { total: 2, items: [{ id: draft.id, hasChildren: false }] },
+			});
+			expect(await list(parent.id, undefined, 2)).toMatchObject({
+				success: true,
+				data: { total: 2, items: [{ id: child.id }] },
+			});
+			expect(await list(parent.id, "published")).toMatchObject({
+				success: true,
+				data: { total: 1, items: [{ id: child.id }] },
+			});
+			await relations.setChildren("tree", parent.translationGroup!, [draft.translationGroup!]);
+			expect(await list(parent.id, "published")).toMatchObject({
+				success: true,
+				data: { total: 0, items: [] },
+			});
+			expect(await list("root", "published")).toMatchObject({
+				success: true,
+				data: { total: 2, items: [{ id: parent.id, hasChildren: false }] },
+			});
+		});
 		it("uses the configured title field for automatically generated hierarchy segments", async () => {
 			const registry = new SchemaRegistry(db);
 			await registry.createField("docs", { slug: "name", label: "Name", type: "string" });

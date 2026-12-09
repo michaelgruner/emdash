@@ -4361,6 +4361,7 @@ export class EmDashRuntime {
 	async handleContentList(
 		collection: string,
 		params: {
+			hierarchyParent?: string;
 			cursor?: string;
 			page?: number;
 			limit?: number;

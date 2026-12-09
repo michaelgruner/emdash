@@ -163,6 +163,7 @@ const pageParam = z.coerce
 
 export const contentListQuery = cursorPaginationQuery
 	.extend({
+		hierarchyParent: z.string().min(1).max(64).optional(),
 		page: pageParam,
 		/** Filter by status; `all` (like omitting it) lists every status. */
 		status: z
@@ -476,7 +477,7 @@ export const contentRestoreResponseSchema = z
 /** Response for content list endpoints */
 export const contentListResponseSchema = z
 	.object({
-		items: z.array(contentItemSchema),
+		items: z.array(contentItemSchema.extend({ hasChildren: z.boolean().optional() })),
 		nextCursor: z.string().optional(),
 		total: z.number().int().nonnegative().optional(),
 	})

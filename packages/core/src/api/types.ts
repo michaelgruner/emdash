@@ -21,7 +21,9 @@ export interface ListResponse<T> {
 /**
  * Content API responses
  */
-export interface ContentListResponse extends ListResponse<ContentItem> {}
+export interface ContentListResponse extends ListResponse<
+	ContentItem & { hasChildren?: boolean }
+> {}
 
 export interface ContentResponse {
 	item: ContentItem;

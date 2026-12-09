@@ -950,6 +950,7 @@ export async function handleContentList(
 	db: Kysely<Database>,
 	collection: string,
 	params: {
+		hierarchyParent?: string;
 		cursor?: string;
 		page?: number;
 		limit?: number;
@@ -989,6 +990,60 @@ export async function handleContentList(
 		if (params.authorId) where.authorId = params.authorId;
 		if (params.fieldFilters && Object.keys(params.fieldFilters).length > 0) {
 			where.fieldFilters = params.fieldFilters;
+		}
+
+		if (params.hierarchyParent !== undefined) {
+			if (
+				params.q ||
+				params.authorId ||
+				params.fieldFilters ||
+				params.dateFrom ||
+				params.dateTo ||
+				params.bylines?.length ||
+				params.bylinesNone ||
+				params.orderBy ||
+				params.order ||
+				params.cursor
+			) {
+				return {
+					success: false,
+					error: {
+						code: "VALIDATION_ERROR",
+						message: "Hierarchy browsing accepts numbered pages, locale and status only",
+					},
+				};
+			}
+			const relation = await db
+				.selectFrom("_emdash_collections as c")
+				.innerJoin("_emdash_relations as r", "r.slug", "c.hierarchy_relation")
+				.select("r.id")
+				.where("c.slug", "=", collection)
+				.where("r.parent_collection", "=", collection)
+				.where("r.child_collection", "=", collection)
+				.where("r.max_parents_per_child", "=", 1)
+				.executeTakeFirst();
+			if (!relation)
+				return {
+					success: false,
+					error: {
+						code: "VALIDATION_ERROR",
+						message: "Collection has no valid hierarchy relation",
+					},
+				};
+			const result = await repo.findHierarchySiblings(
+				collection,
+				relation.id,
+				params.hierarchyParent,
+				{
+					limit,
+					offset: offset ?? 0,
+					status: params.status,
+					locale,
+				},
+			);
+			await hydrateSeoMany(db, collection, result.items, await collectionHasSeo(db, collection));
+			await hydrateBylinesMany(db, collection, result.items);
+			return { success: true, data: result };
 		}
 
 		const bylineFilter = resolveBylineFilter(params, locale);

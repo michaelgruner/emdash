@@ -7,11 +7,13 @@ import { page, userEvent } from "vitest/browser";
 import { ContentList } from "../../src/components/ContentList";
 import type { ListPagination } from "../../src/components/ListPaginationFooter";
 import type { ContentItem, TrashedContentItem } from "../../src/lib/api";
+import * as contentApi from "../../src/lib/api/content.js";
 import type {
 	ContentListColumnCellContext,
 	ContentListColumnExtension,
 } from "../../src/lib/content-list-columns.js";
 import { PluginAdminProvider, type PluginAdmins } from "../../src/lib/plugin-context.js";
+import { useContentHierarchy } from "../../src/lib/use-content-hierarchy.js";
 import { messages as enMessages } from "../../src/locales/en/messages.mjs";
 import { render } from "../utils/render.tsx";
 
@@ -26,6 +28,8 @@ const NO_POSTS_YET_REGEX = /No posts yet/;
 const MOVE_TO_TRASH_CONFIRMATION_REGEX = /Move "Post" to trash/;
 const PERMANENT_DELETE_CONFIRMATION_REGEX = /Permanently delete "Old Post"/;
 
+vi.mock("../../src/lib/api/content.js", { spy: true });
+
 vi.mock("@tanstack/react-router", async () => {
 	const actual = await vi.importActual("@tanstack/react-router");
 	return {
@@ -33,7 +37,7 @@ vi.mock("@tanstack/react-router", async () => {
 		Link: ({
 			children,
 			to,
-			params: _params,
+			params,
 			...props
 		}: {
 			children: React.ReactNode;
@@ -41,7 +45,16 @@ vi.mock("@tanstack/react-router", async () => {
 			params?: Record<string, string>;
 			[key: string]: unknown;
 		}) => (
-			<a href={typeof to === "string" ? to : "#"} {...props}>
+			<a
+				href={
+					typeof to === "string"
+						? to
+								.replace("$collection", params?.collection ?? "$collection")
+								.replace("$id", params?.id ?? "$id")
+						: "#"
+				}
+				{...props}
+			>
 				{children}
 			</a>
 		),
@@ -95,6 +108,47 @@ describe("ContentList", () => {
 	});
 
 	describe("rendering items", () => {
+		it("expands each product independently and keeps matching child titles linked to separate entries", async () => {
+			const root = (id: string) => makeItem({ id, hasChildren: true, data: { title: id } });
+			const roots = [root("Products")];
+			const entries: Record<string, ContentItem[]> = {
+				Products: [root("Camera"), root("Inference")],
+				Camera: [makeItem({ id: "camera-build", data: { title: "Building the Project" } })],
+				Inference: [makeItem({ id: "inference-build", data: { title: "Building the Project" } })],
+			};
+			const fetch = vi
+				.spyOn(contentApi, "fetchContentList")
+				.mockImplementation(async (_, params) => {
+					const items = entries[params!.hierarchyParent!]!;
+					return { items, total: items.length };
+				});
+			function Browser() {
+				const tree = useContentHierarchy("docs", "en", roots, true);
+				return (
+					<ContentList {...defaultProps} collection="docs" items={tree.items} hierarchy={tree} />
+				);
+			}
+			try {
+				const screen = await render(<Browser />);
+				const expand = (title: string) => screen.getByRole("button", { name: "Expand " + title });
+				await expand("Products").click();
+				await expand("Camera").click();
+				await expand("Inference").click();
+				const links = screen.getByRole("link", { name: "Building the Project", exact: true });
+				await expect.element(links.nth(1)).toBeVisible();
+				expect(links.elements().map((a) => a.getAttribute("href"))).toEqual([
+					"/content/docs/camera-build",
+					"/content/docs/inference-build",
+				]);
+				await screen.getByRole("button", { name: "Collapse Camera" }).click();
+				await expect.element(links).toHaveAttribute("href", "/content/docs/inference-build");
+				await screen.getByRole("button", { name: "Collapse Products" }).click();
+				await expect.element(links).not.toBeInTheDocument();
+				expect(fetch).toHaveBeenCalledTimes(3);
+			} finally {
+				fetch.mockRestore();
+			}
+		});
 		it("renders items in table with data.title", async () => {
 			const items = [makeItem({ id: "1", data: { title: "My Post" } })];
 			const screen = await render(<ContentList {...defaultProps} items={items} />);
