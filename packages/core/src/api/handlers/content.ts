@@ -950,6 +950,7 @@ export async function handleContentList(
 	db: Kysely<Database>,
 	collection: string,
 	params: {
+		hierarchyRoot?: boolean;
 		hierarchyParent?: string;
 		cursor?: string;
 		page?: number;
@@ -992,7 +993,16 @@ export async function handleContentList(
 			where.fieldFilters = params.fieldFilters;
 		}
 
-		if (params.hierarchyParent !== undefined) {
+		if (params.hierarchyRoot && params.hierarchyParent !== undefined) {
+			return {
+				success: false,
+				error: {
+					code: "VALIDATION_ERROR",
+					message: "hierarchyRoot and hierarchyParent cannot be used together",
+				},
+			};
+		}
+		if (params.hierarchyRoot || params.hierarchyParent !== undefined) {
 			if (
 				params.q ||
 				params.authorId ||
@@ -1003,13 +1013,14 @@ export async function handleContentList(
 				params.bylinesNone ||
 				params.orderBy ||
 				params.order ||
-				params.cursor
+				(params.cursor && params.hierarchyRoot)
 			) {
 				return {
 					success: false,
 					error: {
 						code: "VALIDATION_ERROR",
-						message: "Hierarchy browsing accepts numbered pages, locale and status only",
+						message:
+							"Hierarchy browsing accepts locale, status, numbered pages, and child cursors only",
 					},
 				};
 			}
@@ -1033,10 +1044,11 @@ export async function handleContentList(
 			const result = await repo.findHierarchySiblings(
 				collection,
 				relation.id,
-				params.hierarchyParent,
+				params.hierarchyParent ?? null,
 				{
 					limit,
-					offset: offset ?? 0,
+					offset,
+					cursor: params.cursor,
 					status: params.status,
 					locale,
 				},

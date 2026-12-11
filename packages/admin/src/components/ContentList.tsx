@@ -51,7 +51,7 @@ import { useDebouncedValue } from "../lib/hooks.js";
 import { inlineLabel } from "../lib/inline-label.js";
 import { usePluginAdmins } from "../lib/plugin-context.js";
 import { contentUrl } from "../lib/url.js";
-import type { HierarchyRow } from "../lib/use-content-hierarchy.js";
+import type { BranchContinuation, HierarchyRow } from "../lib/use-content-hierarchy.js";
 import { cn, formatDate, parseTimestamp } from "../lib/utils.js";
 import { getLocaleDir } from "../locales/config.js";
 import { useDateLocale } from "../locales/date-locale.js";
@@ -122,8 +122,11 @@ export const EMPTY_DATE_FILTER: ContentDateFilter = { field: "createdAt", from: 
 type RowRequest = (id: string) => Promise<unknown> | void;
 
 export interface ContentListProps {
-	hierarchy?: { rows: ReadonlyMap<string, HierarchyRow>; toggle: (id: string) => void };
-	onRestoreHierarchy?: () => void;
+	hierarchy?: {
+		rows: ReadonlyMap<string, HierarchyRow>;
+		moreAfter: ReadonlyMap<string, BranchContinuation[]>;
+		toggle: (id: string) => void;
+	};
 	collection: string;
 	collectionLabel: string;
 	items: ContentItem[];
@@ -277,7 +280,6 @@ function formatDateOnly(date: Date | undefined): string {
  */
 export function ContentList({
 	hierarchy,
-	onRestoreHierarchy,
 	collection,
 	collectionLabel,
 	items,
@@ -602,13 +604,6 @@ export function ContentList({
 									locale={activeLocale ?? undefined}
 								/>
 							)}
-							{onRestoreHierarchy && (
-								<Button
-									size="sm"
-									variant="secondary"
-									onClick={onRestoreHierarchy}
-								>{t`Restore hierarchy order`}</Button>
-							)}
 						</TableToolbar>
 					)}
 
@@ -896,27 +891,61 @@ export function ContentList({
 								</DataTableMessage>
 							) : (
 								paginatedItems.map((item) => (
-									<ContentListItem
-										key={item.id}
-										hierarchyRow={hierarchy?.rows.get(item.id)}
-										toggleBranch={hierarchy?.toggle}
-										item={item}
-										visibleItems={paginatedItems}
-										collection={collection}
-										onDelete={deleteRow}
-										onDuplicate={!canDuplicate || canDuplicate(item) ? onDuplicate : undefined}
-										showLocale={!!i18n}
-										i18n={i18n}
-										basePath={basePath}
-										urlPattern={urlPattern}
-										titleField={titleField}
-										dateField={dateField}
-										listColumns={listColumns}
-										selectable={bulkEnabled}
-										selected={selectedIds.has(item.id)}
-										onToggleSelect={toggleOne}
-										extensionColumns={extensionColumns}
-									/>
+									<React.Fragment key={item.id}>
+										<ContentListItem
+											hierarchyRow={hierarchy?.rows.get(item.id)}
+											toggleBranch={hierarchy?.toggle}
+											item={item}
+											visibleItems={paginatedItems}
+											collection={collection}
+											onDelete={deleteRow}
+											onDuplicate={!canDuplicate || canDuplicate(item) ? onDuplicate : undefined}
+											showLocale={!!i18n}
+											i18n={i18n}
+											basePath={basePath}
+											urlPattern={urlPattern}
+											titleField={titleField}
+											dateField={dateField}
+											listColumns={listColumns}
+											selectable={bulkEnabled}
+											selected={selectedIds.has(item.id)}
+											onToggleSelect={toggleOne}
+											extensionColumns={extensionColumns}
+										/>
+										{hierarchy?.moreAfter
+											.get(item.id)
+											?.map(({ parent, depth, loading, action, load }) => {
+												const title = getEntryTitle(parent, titleField);
+												const labels = {
+													more: [t`Load More`, t`Load more children of ${title}`],
+													reload: [t`Reload branch`, t`Reload children of ${title}`],
+													retry: [t`Retry`, t`Retry loading children of ${title}`],
+												} as const;
+												const [label, accessibleLabel] = labels[action.type];
+												return (
+													<tr key={parent.id + ":" + action.type}>
+														{bulkEnabled && <td />}
+														<td colSpan={colSpan - (bulkEnabled ? 1 : 0)}>
+															<div style={{ paddingInlineStart: `${depth * 1.25}rem` }}>
+																{action.type === "retry" && (
+																	<p role="alert" className="text-kumo-subtle">
+																		{t`Could not load children of ${title}.`} {action.error.message}
+																	</p>
+																)}
+																<Button
+																	variant="outline"
+																	disabled={loading}
+																	onClick={load}
+																	aria-label={accessibleLabel}
+																>
+																	{loading ? t`Loading...` : label}
+																</Button>
+															</div>
+														</td>
+													</tr>
+												);
+											})}
+									</React.Fragment>
 								))
 							)}
 						</tbody>
@@ -1608,7 +1637,7 @@ function ContentListItem({
 			to="/content/$collection/$id"
 			params={{ collection, id: item.id }}
 			search={{ locale: item.locale }}
-			className="font-medium hover:text-kumo-link"
+			className={rowTitleClassName}
 		>
 			{title}
 		</Link>

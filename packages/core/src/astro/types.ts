@@ -344,6 +344,7 @@ export interface EmDashHandlers {
 	handleContentList: (
 		collection: string,
 		params: {
+			hierarchyRoot?: boolean;
 			hierarchyParent?: string;
 			cursor?: string;
 			page?: number;

@@ -1,5 +1,6 @@
 import { i18n, setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -7,6 +8,7 @@ import { page, userEvent } from "vitest/browser";
 import { ContentList } from "../../src/components/ContentList";
 import type { ListPagination } from "../../src/components/ListPaginationFooter";
 import type { ContentItem, TrashedContentItem } from "../../src/lib/api";
+import { ApiResponseError } from "../../src/lib/api/client.js";
 import * as contentApi from "../../src/lib/api/content.js";
 import type {
 	ContentListColumnCellContext,
@@ -123,7 +125,7 @@ describe("ContentList", () => {
 					return { items, total: items.length };
 				});
 			function Browser() {
-				const tree = useContentHierarchy("docs", "en", roots, true);
+				const tree = useContentHierarchy("docs", "en", roots, true, ["test-roots"]);
 				return (
 					<ContentList {...defaultProps} collection="docs" items={tree.items} hierarchy={tree} />
 				);
@@ -146,6 +148,367 @@ describe("ContentList", () => {
 				await expect.element(links).not.toBeInTheDocument();
 				expect(fetch).toHaveBeenCalledTimes(3);
 			} finally {
+				fetch.mockRestore();
+			}
+		});
+		it.each(["load more", "boundary removed", "boundary moved"])(
+			"loads large branches on demand (%s)",
+			async (scenario) => {
+				const parent = makeItem({ id: "parent", hasChildren: true, data: { title: "Tutorials" } });
+				const roots = [parent];
+				const docs = Array.from({ length: 101 }, (_, i) =>
+					makeItem({ id: String(i), data: { title: "Guide " + (i + 1) } }),
+				);
+				let changed = false;
+				const fetch = vi
+					.spyOn(contentApi, "fetchContentList")
+					.mockImplementation(async (_, params) => {
+						expect(params?.hierarchyParent).toBe(parent.id);
+						if (changed) {
+							if (params?.cursor === "after-100")
+								throw new ApiResponseError(400, "INVALID_CURSOR", "Missing cursor");
+							const remaining = docs.filter((doc) => doc.id !== "99");
+							if (scenario === "boundary removed")
+								return { items: remaining, total: remaining.length };
+							return params?.cursor === "after-101"
+								? { items: [docs[99]!] }
+								: { items: remaining, total: 101, nextCursor: "after-101" };
+						}
+						return params?.cursor === "after-100"
+							? { items: docs.slice(100) }
+							: { items: docs.slice(0, 100), total: docs.length, nextCursor: "after-100" };
+					});
+				const pagination: ListPagination = {
+					page: 1,
+					perPage: 20,
+					totalCount: 1,
+					isPending: false,
+					onPageChange: vi.fn(),
+					onPageSizeChange: vi.fn(),
+				};
+				function Browser() {
+					const tree = useContentHierarchy("docs", "en", roots, true, ["test-roots"]);
+					return (
+						<ContentList
+							{...defaultProps}
+							items={tree.items}
+							hierarchy={tree}
+							pagination={pagination}
+						/>
+					);
+				}
+				try {
+					const screen = await render(<Browser />);
+					await screen.getByRole("button", { name: "Expand Tutorials" }).click();
+					const more = screen.getByRole("button", { name: "Load more children of Tutorials" });
+					await expect.element(more).toBeVisible();
+					await expect
+						.element(screen.getByRole("link", { name: "Guide 100", exact: true }))
+						.toBeVisible();
+					await expect
+						.element(screen.getByRole("link", { name: "Guide 101", exact: true }))
+						.not.toBeInTheDocument();
+					expect(fetch).toHaveBeenCalledTimes(1);
+					changed = scenario !== "load more";
+					await more.click();
+					if (changed) {
+						await expect
+							.element(screen.getByRole("link", { name: "Guide 100", exact: true }))
+							.not.toBeInTheDocument();
+					}
+					await expect
+						.element(screen.getByRole("link", { name: "Guide 101", exact: true }))
+						.toBeVisible();
+					if (scenario === "boundary moved") {
+						await more.click();
+						await expect
+							.element(screen.getByRole("link", { name: "Guide 100", exact: true }))
+							.toBeVisible();
+						const guides = screen
+							.getByRole("link", { name: /^Guide / })
+							.elements()
+							.map((link) => link.textContent);
+						expect(guides).toEqual(
+							[...docs.slice(0, 99), docs[100]!, docs[99]!].map((doc) => doc.data.title),
+						);
+					}
+					await expect.element(more).not.toBeInTheDocument();
+					expect(fetch).toHaveBeenCalledTimes(scenario === "boundary moved" ? 4 : changed ? 3 : 2);
+				} finally {
+					fetch.mockRestore();
+				}
+			},
+		);
+		it("discards the cached second page when Doc 200 of 201 is deleted", async () => {
+			const roots = [makeItem({ id: "product", hasChildren: true, data: { title: "Product" } })];
+			const docs = Array.from({ length: 201 }, (_, i) =>
+				makeItem({ id: String(i + 1), data: { title: "Doc " + (i + 1) } }),
+			);
+			let saved = docs;
+			const fetch = vi
+				.spyOn(contentApi, "fetchContentList")
+				.mockImplementation(async (_, params) => {
+					expect(params?.hierarchyParent).toBe("product");
+					if (!params?.cursor)
+						return { items: saved.slice(0, 100), total: saved.length, nextCursor: "after-100" };
+					if (params.cursor === "after-100")
+						return {
+							items: saved.slice(100, 200),
+							nextCursor: saved.length > 200 ? "after-200" : undefined,
+						};
+					expect(params.cursor).toBe("after-200");
+					throw new ApiResponseError(400, "INVALID_CURSOR", "Deleted page boundary");
+				});
+			// A cached second page must be discarded even if it would otherwise remain fresh.
+			const client = new QueryClient({
+				defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+			});
+			function Browser() {
+				const tree = useContentHierarchy("docs", "en", roots, true, ["test-roots"]);
+				return (
+					<ContentList
+						{...defaultProps}
+						collection="docs"
+						items={tree.items}
+						hierarchy={tree}
+						pagination={{
+							page: 1,
+							perPage: 20,
+							totalCount: roots.length,
+							isPending: false,
+							onPageChange: vi.fn(),
+							onPageSizeChange: vi.fn(),
+						}}
+					/>
+				);
+			}
+			try {
+				const screen = await render(
+					<QueryClientProvider client={client}>
+						<Browser />
+					</QueryClientProvider>,
+				);
+				const more = screen.getByRole("button", { name: "Load more children of Product" });
+				const visibleDocs = () =>
+					screen
+						.getByRole("link", { name: /^Doc [0-9]+$/ })
+						.elements()
+						.map((link) => link.textContent);
+				await screen.getByRole("button", { name: "Expand Product" }).click();
+				await more.click();
+				await vi.waitFor(() =>
+					expect(visibleDocs()).toEqual(docs.slice(0, 200).map((doc) => doc.data.title)),
+				);
+				saved = docs.filter((doc) => doc.id !== "200");
+				await more.click();
+				await vi.waitFor(() =>
+					expect(visibleDocs()).toEqual(docs.slice(0, 100).map((doc) => doc.data.title)),
+				);
+				await more.click();
+				await vi.waitFor(() => expect(visibleDocs()).toEqual(saved.map((doc) => doc.data.title)));
+				await expect.element(more).not.toBeInTheDocument();
+				await expect
+					.element(screen.getByRole("button", { name: "Reload children of Product" }))
+					.not.toBeInTheDocument();
+				expect(fetch.mock.calls.map(([, params]) => params?.cursor)).toEqual([
+					undefined,
+					"after-100",
+					"after-200",
+					undefined,
+					"after-100",
+				]);
+			} finally {
+				fetch.mockRestore();
+				client.clear();
+			}
+		});
+
+		it.each(["expand", "load more"])(
+			"keeps the tree visible and retries only the failed branch page (%s)",
+			async (scenario) => {
+				const doc = (id: string, hasChildren = false) =>
+					makeItem({ id, data: { title: id }, hasChildren });
+				const roots = [doc("Products", true), doc("Tutorials", true)];
+				const attempts: Array<[string, string | undefined]> = [];
+				let fail = true;
+				const fetch = vi
+					.spyOn(contentApi, "fetchContentList")
+					.mockImplementation(async (_, params) => {
+						const parent = params!.hierarchyParent!;
+						attempts.push([parent, params?.cursor]);
+						if (parent === "Products") return { items: [doc("Camera")] };
+						if (scenario === "load more" && !params?.cursor)
+							return { items: [doc("First tutorial")], nextCursor: "next" };
+						if (fail) throw new Error("Request failed");
+						return { items: [doc("Last tutorial")] };
+					});
+				function Browser() {
+					const tree = useContentHierarchy("docs", "en", roots, true, ["test-roots"]);
+					if (tree.error) return <div>{tree.error.message}</div>;
+					return <ContentList {...defaultProps} items={tree.items} hierarchy={tree} />;
+				}
+				try {
+					const screen = await render(<Browser />);
+					await screen.getByRole("button", { name: "Expand Products" }).click();
+					await expect.element(screen.getByRole("link", { name: "Camera" })).toBeVisible();
+					await screen.getByRole("button", { name: "Expand Tutorials" }).click();
+					if (scenario === "load more")
+						await screen.getByRole("button", { name: "Load more children of Tutorials" }).click();
+					const retry = screen.getByRole("button", { name: "Retry loading children of Tutorials" });
+					await expect.element(retry).toBeVisible();
+					await expect.element(screen.getByRole("alert")).toHaveTextContent("Request failed");
+					await expect.element(screen.getByRole("link", { name: "Camera" })).toBeVisible();
+					if (scenario === "load more")
+						await expect
+							.element(screen.getByRole("link", { name: "First tutorial" }))
+							.toBeVisible();
+					const before = attempts.length;
+					fail = false;
+					await retry.click();
+					await expect.element(screen.getByRole("link", { name: "Last tutorial" })).toBeVisible();
+					await expect.element(retry).not.toBeInTheDocument();
+					expect(attempts.slice(before)).toEqual([
+						["Tutorials", scenario === "load more" ? "next" : undefined],
+					]);
+				} finally {
+					fetch.mockRestore();
+				}
+			},
+		);
+
+		it("does not refetch a branch from a previous root page", async () => {
+			const roots = ["Products", "Tutorials"].map((id) =>
+				makeItem({ id, data: { title: id }, hasChildren: true }),
+			);
+			const fetch = vi
+				.spyOn(contentApi, "fetchContentList")
+				.mockResolvedValue({ items: [makeItem({ id: "guide", data: { title: "Guide" } })] });
+			function Browser() {
+				const [page, setPage] = React.useState(0);
+				const [refreshed, setRefreshed] = React.useState(false);
+				const client = useQueryClient();
+				const current = [roots[page]!];
+				const tree = useContentHierarchy("docs", "en", current, true, ["test-roots"]);
+				return (
+					<>
+						<button onClick={() => setPage(1)}>Next root</button>
+						<button
+							onClick={async () => {
+								await client.invalidateQueries({ queryKey: ["content", "docs"] });
+								setRefreshed(true);
+							}}
+						>
+							Refresh visible
+						</button>
+						{refreshed && <span>Refreshed</span>}
+						<ContentList {...defaultProps} items={tree.items} hierarchy={tree} />
+					</>
+				);
+			}
+			try {
+				const screen = await render(<Browser />);
+				await screen.getByRole("button", { name: "Expand Products" }).click();
+				await expect.element(screen.getByRole("link", { name: "Guide" })).toBeVisible();
+				await screen.getByRole("button", { name: "Next root" }).click();
+				await expect.element(screen.getByRole("link", { name: "Tutorials" })).toBeVisible();
+				await screen.getByRole("button", { name: "Refresh visible" }).click();
+				await expect.element(screen.getByText("Refreshed")).toBeVisible();
+				expect(fetch).toHaveBeenCalledTimes(1);
+			} finally {
+				fetch.mockRestore();
+			}
+		});
+		it.each([
+			"between parents",
+			"from the root",
+			"moved back",
+			"lookup retry",
+			"duplicate on the server",
+		] as const)("resolves conflicting snapshots using the saved parent (%s)", async (scenario) => {
+			const doc = (id: string, hasChildren = false) =>
+				makeItem({ id, hasChildren, data: { title: id } });
+			const guide = doc("Building the Project");
+			const products = [doc("Camera", true), doc("Inference", true)];
+			const source = scenario === "from the root" ? "root" : "Camera";
+			const entries: Record<string, ContentItem[]> = {
+				root: [...products],
+				Camera: [],
+				Inference: [],
+			};
+			entries[source]!.push(guide);
+			const fetch = vi
+				.spyOn(contentApi, "fetchContentList")
+				.mockImplementation(async (_, params) => {
+					const items = [...entries[params?.hierarchyRoot ? "root" : params!.hierarchyParent!]!];
+					return { items, total: items.length };
+				});
+			let release!: () => void;
+			const pending = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			const lookup = vi.spyOn(contentApi, "fetchHierarchyOwner").mockImplementation(async () => {
+				await pending;
+				return {
+					parentGroups: ["Camera", "Inference"].filter((key) => entries[key]!.includes(guide)),
+				};
+			});
+			if (scenario === "lookup retry")
+				lookup.mockRejectedValueOnce(new Error("Could not read parent"));
+			function Browser() {
+				const roots = useQuery({
+					queryKey: ["test-roots"],
+					queryFn: () => contentApi.fetchContentList("docs", { hierarchyRoot: true }),
+				});
+				const tree = useContentHierarchy("docs", "en", roots.data?.items ?? [], true, [
+					"test-roots",
+				]);
+				if (tree.error) return <div role="alert">{tree.error.message}</div>;
+				return (
+					<ContentList {...defaultProps} collection="docs" items={tree.items} hierarchy={tree} />
+				);
+			}
+			try {
+				const screen = await render(<Browser />);
+				if (source !== "root") await screen.getByRole("button", { name: "Expand Camera" }).click();
+				const guideLink = screen.getByRole("link", { name: guide.id, exact: true });
+				await expect.element(guideLink).toBeVisible();
+				if (scenario !== "duplicate on the server") {
+					entries[source] = entries[source]!.filter((entry) => entry.id !== guide.id);
+				}
+				entries.Inference = [guide];
+				await screen.getByRole("button", { name: "Expand Inference" }).click();
+				await vi.waitFor(() => expect(lookup).toHaveBeenCalledWith("docs", guide.id, "en"));
+				if (scenario === "moved back") {
+					entries.Inference = [];
+					entries.Camera = [guide];
+				}
+				release();
+				if (scenario === "lookup retry") {
+					await expect
+						.element(screen.getByRole("alert"))
+						.toHaveTextContent("Could not read parent");
+					await screen
+						.getByRole("button", { name: "Retry loading children of " + guide.id })
+						.click();
+				}
+				if (scenario === "duplicate on the server") {
+					await expect.element(screen.getByRole("alert")).toHaveTextContent(/duplicate/i);
+				} else {
+					const parent = scenario === "moved back" ? "Camera" : "Inference";
+					await vi.waitFor(() => {
+						expect(guideLink.elements()).toHaveLength(1);
+						expect(
+							guideLink.element().closest("tr")?.previousElementSibling?.textContent,
+						).toContain(parent);
+					});
+					await screen.getByRole("button", { name: "Collapse " + parent }).click();
+					await expect.element(guideLink).not.toBeInTheDocument();
+				}
+				expect(lookup).toHaveBeenCalledTimes(scenario === "lookup retry" ? 2 : 1);
+				expect(fetch).toHaveBeenCalledTimes(source === "root" ? 2 : 3);
+			} finally {
+				release();
+				lookup.mockRestore();
 				fetch.mockRestore();
 			}
 		});

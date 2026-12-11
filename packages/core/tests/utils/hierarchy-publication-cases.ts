@@ -6,6 +6,7 @@ import { handleContentList, handleContentPublish } from "../../src/api/handlers/
 import { handleContentUnpublish, handleContentDelete } from "../../src/api/handlers/content.js";
 import { handleSchemaCollectionUpdate } from "../../src/api/handlers/schema.js";
 import { encodeRev } from "../../src/api/rev.js";
+import { contentListQuery } from "../../src/api/schemas/content.js";
 import { ContentRepository } from "../../src/database/repositories/content.js";
 import { RelationRepository } from "../../src/database/repositories/relation.js";
 import type { ContentItem } from "../../src/database/repositories/types.js";
@@ -81,6 +82,105 @@ export function hierarchyPublicationCases(
 	});
 
 	describe("hierarchical publication", () => {
+		it("reads the saved visible parent before and after a move back", async () => {
+			const other = await repo.create({
+				type: "docs",
+				slug: "other",
+				status: "published",
+				data: { title: "Other" },
+			});
+			const read = (id: string) => repo.findHierarchyOwner("docs", id, { status: "published" });
+			expect(await read(parent.id)).toEqual({ parentGroups: [] });
+			expect(await read("missing")).toBeNull();
+			const runtime = createTestRuntime(db);
+			let previous = parent;
+			for (const target of [other, parent]) {
+				expect(
+					await runtime.handleContentUpdate("docs", child.id, {
+						data: {},
+						references: { parent: [target.id] },
+					}),
+				).toMatchObject({ success: true });
+				expect(await read(child.id)).toEqual({ parentGroups: [previous.translationGroup] });
+				expect(await runtime.handleContentPublish("docs", child.id)).toMatchObject({
+					success: true,
+				});
+				expect(await read(child.id)).toEqual({ parentGroups: [target.translationGroup] });
+				previous = target;
+			}
+			await repo.update("docs", parent.id, { status: "draft" });
+			expect(await read(child.id)).toEqual({ parentGroups: [] });
+			expect(await read(parent.id)).toBeNull();
+		});
+		it("preserves a custom hierarchy_has_children field alongside the computed expand flag", async () => {
+			await new SchemaRegistry(db).createField("docs", {
+				slug: "hierarchy_has_children",
+				label: "Review status",
+				type: "string",
+			});
+			await repo.update("docs", parent.id, { data: { hierarchy_has_children: "Approved" } });
+			await repo.update("docs", child.id, { data: { hierarchy_has_children: "Needs review" } });
+
+			const list = (hierarchyParent?: string) =>
+				handleContentList(db, "docs", {
+					hierarchyParent,
+					hierarchyRoot: hierarchyParent === undefined,
+				});
+			expect(await list()).toMatchObject({
+				success: true,
+				data: {
+					items: [
+						{ id: parent.id, hasChildren: true, data: { hierarchy_has_children: "Approved" } },
+					],
+				},
+			});
+			expect(await list(parent.id)).toMatchObject({
+				success: true,
+				data: {
+					items: [
+						{ id: child.id, hasChildren: false, data: { hierarchy_has_children: "Needs review" } },
+					],
+				},
+			});
+		});
+
+		it("lists top-level Docs separately from children of a Doc with the literal ID root", async () => {
+			const products = await repo.create({
+				id: "root",
+				type: "docs",
+				slug: "products",
+				data: { title: "Products" },
+			});
+			const camera = await repo.create({ type: "docs", slug: "camera", data: { title: "Camera" } });
+			await relations.setChildren("tree", products.translationGroup!, [
+				camera.translationGroup!,
+				parent.translationGroup!,
+			]);
+			const list = (query: Record<string, string>) =>
+				handleContentList(db, "docs", contentListQuery.parse(query));
+			expect(await list({ hierarchyRoot: "true" })).toMatchObject({
+				success: true,
+				data: { total: 1, items: [{ id: "root", hasChildren: true }] },
+			});
+			const first = await list({ hierarchyParent: "root", limit: "1" });
+			expect(first).toMatchObject({
+				success: true,
+				data: { total: 2, items: [{ id: camera.id }] },
+			});
+			if (!first.success || !first.data.nextCursor) throw new Error("Missing child cursor");
+			expect(
+				await list({ hierarchyParent: "root", limit: "1", cursor: first.data.nextCursor }),
+			).toMatchObject({ success: true, data: { items: [{ id: parent.id }] } });
+			expect(await list({ hierarchyRoot: "false", page: "1" })).toMatchObject({
+				success: true,
+				data: { total: 4 },
+			});
+			expect(await list({ hierarchyRoot: "true", hierarchyParent: "root" })).toMatchObject({
+				success: false,
+				error: { code: "VALIDATION_ERROR" },
+			});
+		});
+
 		it("pages roots independently from children and follows the authorized, saved sibling order", async () => {
 			const draft = await repo.create({
 				type: "docs",
@@ -92,9 +192,15 @@ export function hierarchyPublicationCases(
 				draft.translationGroup!,
 				child.translationGroup!,
 			]);
-			const list = (hierarchyParent: string, status?: string, page = 1) =>
-				handleContentList(db, "docs", { hierarchyParent, page, limit: 1, status });
-			expect(await list("root")).toMatchObject({
+			const list = (hierarchyParent?: string, status?: string, page = 1) =>
+				handleContentList(db, "docs", {
+					hierarchyParent,
+					hierarchyRoot: hierarchyParent === undefined,
+					page,
+					limit: 1,
+					status,
+				});
+			expect(await list()).toMatchObject({
 				success: true,
 				data: { total: 1, items: [{ id: parent.id, hasChildren: true }] },
 			});
@@ -115,9 +221,248 @@ export function hierarchyPublicationCases(
 				success: true,
 				data: { total: 0, items: [] },
 			});
-			expect(await list("root", "published")).toMatchObject({
+			const rootIds = [parent.id, child.id].toSorted();
+			for (const [index, id] of rootIds.entries()) {
+				expect(await list(undefined, "published", index + 1)).toMatchObject({
+					success: true,
+					data: { total: 2, items: [{ id, hasChildren: false }] },
+				});
+			}
+		});
+		it("matches the ordinary list's locale aliases for roots, children and expand arrows", async () => {
+			// Older sites can have rows stamped with the Astro code instead of its configured path.
+			await sql`UPDATE ec_docs SET locale = 'en-US' WHERE id IN (${parent.id}, ${child.id})`.execute(
+				db,
+			);
+			const spanish = await repo.create({
+				type: "docs",
+				locale: "es",
+				slug: "guia",
+				status: "published",
+				data: { title: "Guía" },
+			});
+			await relations.setChildren("tree", child.translationGroup!, [spanish.translationGroup!]);
+			setI18nConfig({
+				defaultLocale: "en",
+				locales: ["en", "es"],
+				localeAliases: { "en-US": "en" },
+			});
+			try {
+				for (const locale of ["en", "en-US"]) {
+					const flat = await handleContentList(db, "docs", { locale, page: 1 });
+					if (!flat.success) throw new Error(flat.error.message);
+					expect(flat.data.items.map((item) => item.id).toSorted()).toEqual(
+						[parent.id, child.id].toSorted(),
+					);
+					const list = (hierarchyParent?: string) =>
+						handleContentList(db, "docs", {
+							locale,
+							hierarchyParent,
+							hierarchyRoot: hierarchyParent === undefined,
+							page: 1,
+						});
+					expect(await list()).toMatchObject({
+						success: true,
+						data: { total: 1, items: [{ id: parent.id, hasChildren: true }] },
+					});
+					expect(await list(parent.id)).toMatchObject({
+						success: true,
+						data: { total: 1, items: [{ id: child.id, hasChildren: false }] },
+					});
+					expect(await list(child.id)).toMatchObject({
+						success: true,
+						data: { total: 0, items: [] },
+					});
+				}
+				expect(
+					await handleContentList(db, "docs", { locale: "es", hierarchyRoot: true, page: 1 }),
+				).toMatchObject({
+					success: true,
+					data: { total: 1, items: [{ id: spanish.id, hasChildren: false }] },
+				});
+			} finally {
+				setI18nConfig(null);
+			}
+		});
+
+		it("continues from a child's current saved position after siblings are inserted or removed", async () => {
+			const add = (slug: string) =>
+				repo.create({ type: "docs", slug, status: "published", data: { title: slug } });
+			const before = await add("before");
+			const after = await add("after");
+			const inserted = await add("inserted");
+			const save = (docs: ContentItem[]) =>
+				relations.setChildren(
+					"tree",
+					parent.translationGroup!,
+					docs.map((doc) => doc.translationGroup!),
+				);
+			const list = (cursor?: string) =>
+				handleContentList(db, "docs", { hierarchyParent: parent.id, limit: 2, cursor });
+			await save([before, child, after]);
+			const first = await list();
+			expect(first).toMatchObject({
 				success: true,
-				data: { total: 2, items: [{ id: parent.id, hasChildren: false }] },
+				data: { items: [{ id: before.id }, { id: child.id }], total: 3 },
+			});
+			if (!first.success || !first.data.nextCursor) throw new Error("Missing child cursor");
+			const cursor = first.data.nextCursor;
+			await save([inserted, before, child, after]);
+			expect(await list(cursor)).toMatchObject({
+				success: true,
+				data: { items: [{ id: after.id }], nextCursor: undefined },
+			});
+			await save([child, after]);
+			expect(await list(cursor)).toMatchObject({
+				success: true,
+				data: { items: [{ id: after.id }] },
+			});
+			await save([after]);
+			expect(await list(cursor)).toMatchObject({
+				success: false,
+				error: { code: "INVALID_CURSOR" },
+			});
+		});
+
+		it("rejects a moved page boundary and returns all 120 children on a fresh read", async () => {
+			const children = [child];
+			for (let i = 1; i < 120; i++) {
+				children.push(await repo.create({ type: "docs", slug: "guide-" + i, data: {} }));
+			}
+			const groups = children.map((doc) => doc.translationGroup!);
+			const save = (order: string[]) =>
+				relations.setChildren("tree", parent.translationGroup!, order);
+			const list = (cursor?: string) =>
+				handleContentList(db, "docs", { hierarchyParent: parent.id, limit: 100, cursor });
+			await save(groups);
+			const first = await list();
+			if (!first.success || !first.data.nextCursor) throw new Error("Missing first page");
+			expect(first.data.items.map((doc) => doc.translationGroup)).toEqual(groups.slice(0, 100));
+
+			for (const newIndex of [110, 119]) {
+				const reordered = groups.filter((_, i) => i !== 99);
+				reordered.splice(newIndex, 0, groups[99]!);
+				await save(reordered);
+				expect(await list(first.data.nextCursor)).toMatchObject({
+					success: false,
+					error: { code: "INVALID_CURSOR" },
+				});
+				const fresh = await list();
+				if (!fresh.success || !fresh.data.nextCursor) throw new Error("Missing refreshed page");
+				const tail = await list(fresh.data.nextCursor);
+				if (!tail.success) throw new Error("Could not load remaining children");
+				expect(
+					[...fresh.data.items, ...tail.data.items].map((doc) => doc.translationGroup),
+				).toEqual(reordered);
+			}
+		});
+
+		it("rejects the third-page cursor after deleting Doc 200 of 201", async () => {
+			const docs = [child];
+			for (let n = 2; n <= 201; n++) {
+				docs.push(
+					await repo.create({ type: "docs", slug: "doc-" + n, data: { title: "Doc " + n } }),
+				);
+			}
+			await relations.setChildren(
+				"tree",
+				parent.translationGroup!,
+				docs.map((doc) => doc.translationGroup!),
+			);
+			const list = (cursor?: string) =>
+				handleContentList(db, "docs", { hierarchyParent: parent.id, limit: 100, cursor });
+			const first = await list();
+			if (!first.success || !first.data.nextCursor) throw new Error("Missing second page");
+			const second = await list(first.data.nextCursor);
+			if (!second.success || !second.data.nextCursor) throw new Error("Missing third page");
+			expect([...first.data.items, ...second.data.items].map((doc) => doc.id)).toEqual(
+				docs.slice(0, 200).map((doc) => doc.id),
+			);
+
+			const deleted = docs[199]!;
+			expect(await handleContentDelete(db, "docs", deleted.id)).toMatchObject({
+				success: true,
+				data: { deleted: true },
+			});
+			expect(await list(second.data.nextCursor)).toMatchObject({
+				success: false,
+				error: { code: "INVALID_CURSOR" },
+			});
+			const refreshed = await list();
+			if (!refreshed.success || !refreshed.data.nextCursor)
+				throw new Error("Missing refreshed second page");
+			expect(refreshed.data.nextCursor).toBe(first.data.nextCursor);
+			const last = await list(refreshed.data.nextCursor);
+			if (!last.success) throw new Error("Failed to load refreshed second page");
+			expect(last.data.nextCursor).toBeUndefined();
+			expect([...refreshed.data.items, ...last.data.items].map((doc) => doc.id)).toEqual(
+				docs.filter((doc) => doc.id !== deleted.id).map((doc) => doc.id),
+			);
+		});
+
+		it("matches the reference order for tied children across cursor and numbered pages", async () => {
+			// Make document ID order the reverse of relationship ID order.
+			const second = await repo.create({
+				id: "00000000000000000000000000",
+				type: "docs",
+				slug: "second",
+				data: {},
+			});
+			await relations.setChildren("tree", parent.translationGroup!, [
+				child.translationGroup!,
+				second.translationGroup!,
+			]);
+			await db
+				.updateTable("_emdash_content_references")
+				.set({ sort_order: 0 })
+				.where("parent_group", "=", parent.translationGroup!)
+				.execute();
+			await db
+				.updateTable("_emdash_content_references")
+				.set({ id: "ZZZZZZZZZZZZZZZZZZZZZZZZZZ" })
+				.where("parent_group", "=", parent.translationGroup!)
+				.where("child_group", "=", second.translationGroup!)
+				.execute();
+			const references = await relations.getChildrenPage("tree", parent.translationGroup!);
+			const expected = references.items.map((ref) => ref.childGroup);
+			expect(expected).toEqual([child.translationGroup, second.translationGroup]);
+			const params = { hierarchyParent: parent.id, limit: 1 };
+			const first = await handleContentList(db, "docs", params);
+			if (!first.success || !first.data.nextCursor) throw new Error("Missing child cursor");
+			const next = await handleContentList(db, "docs", {
+				...params,
+				cursor: first.data.nextCursor,
+			});
+			const numbered = await handleContentList(db, "docs", { ...params, page: 2 });
+			if (!next.success || !numbered.success) throw new Error("Failed to list children");
+			expect(next.data.items).toHaveLength(1);
+			expect(next.data.items).toEqual(numbered.data.items);
+			expect([...first.data.items, ...next.data.items].map((doc) => doc.translationGroup)).toEqual(
+				expected,
+			);
+			const together = await handleContentList(db, "docs", { ...params, page: 1, limit: 2 });
+			expect(together).toMatchObject({
+				success: true,
+				data: { items: expected.map((translationGroup) => ({ translationGroup })) },
+			});
+			expect(next.data.nextCursor).toBeUndefined();
+		});
+		it("keeps visible entries reachable when their parent falls outside the list filter", async () => {
+			await repo.update("docs", parent.id, { status: "draft" });
+			const options = { limit: 20, offset: 0, status: "published", locale: "en" };
+			expect(await repo.findHierarchySiblings("docs", "tree", null, options)).toMatchObject({
+				total: 1,
+				items: [{ id: child.id, hasChildren: false }],
+			});
+			expect(await repo.findHierarchySiblings("docs", "tree", parent.id, options)).toEqual({
+				total: 0,
+				items: [],
+			});
+			expect(
+				await repo.findHierarchySiblings("docs", "tree", null, { ...options, offset: 20 }),
+			).toEqual({
+				total: 1,
+				items: [],
 			});
 		});
 		it("uses the configured title field for automatically generated hierarchy segments", async () => {

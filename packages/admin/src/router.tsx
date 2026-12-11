@@ -726,7 +726,7 @@ function ContentListPage() {
 				locale: activeLocale,
 				page,
 				limit: perPage,
-				hierarchyParent: browseHierarchy ? "root" : undefined,
+				hierarchyRoot: browseHierarchy,
 				orderBy: browseHierarchy ? undefined : sort.field,
 				order: browseHierarchy ? undefined : sort.direction,
 				search: searchTerm || undefined,
@@ -744,6 +744,7 @@ function ContentListPage() {
 		activeLocale,
 		contentList.items,
 		browseHierarchy && !contentList.query.isPlaceholderData,
+		contentList.pageKey,
 	);
 
 	// A failed trash request (subscribers can't read the trash) only hides the
@@ -920,9 +921,6 @@ function ContentListPage() {
 				browseHierarchy && !contentList.query.isPlaceholderData ? tree.items : contentList.items
 			}
 			hierarchy={browseHierarchy ? tree : undefined}
-			onRestoreHierarchy={
-				collectionConfig.hierarchyRelation && sortOverride ? () => setSortOverride(null) : undefined
-			}
 			pagination={contentList.pagination}
 			listColumns={listColumns}
 			trashedItems={trash.items}

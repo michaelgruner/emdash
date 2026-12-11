@@ -1140,6 +1140,58 @@ describe("ContentListPage – hook order is stable when a refetch errors (#1415)
 	});
 });
 
+it("opens Docs and expands Products when its internal ID is root", async () => {
+	const mockFetch = createMockFetch();
+	const docs = {
+		...MANIFEST.collections.posts!,
+		label: "Docs",
+		labelSingular: "Doc",
+		hierarchyRelation: "docs_navigation",
+	};
+	const item = (id: string, title: string, hasChildren: boolean) => ({
+		id,
+		type: "docs",
+		status: "draft",
+		data: { title },
+		updatedAt: "2026-01-01T00:00:00Z",
+		hasChildren,
+	});
+	const api = "/_emdash/api/content/docs";
+	mockFetch
+		.on("GET", "/_emdash/api/manifest", { data: { ...MANIFEST, collections: { docs } } })
+		.on("GET", "/_emdash/api/auth/me", { data: { id: "user_01", role: 60 } })
+		.on("GET", api + "/authors", { data: { items: [] } })
+		.on("GET", api + "/trash", { data: { items: [], total: 0 } })
+		.on("GET", api + "?hierarchyRoot=true", {
+			data: {
+				items: [item("root", "Products", true), item("tutorials", "Tutorials", false)],
+				total: 2,
+			},
+		})
+		.on("GET", api + "?hierarchyParent=root", {
+			data: { items: [item("camera", "GStreamer Robust Camera Source", false)], total: 1 },
+		});
+	try {
+		const { router, TestApp } = buildRouter();
+		await router.navigate({ to: "/content/$collection", params: { collection: "docs" } });
+		const screen = await render(<TestApp />);
+		const camera = screen.getByRole("link", {
+			name: "GStreamer Robust Camera Source",
+			exact: true,
+		});
+		await expect
+			.element(screen.getByRole("link", { name: "Tutorials", exact: true }))
+			.toBeVisible();
+		await expect.element(camera).not.toBeInTheDocument();
+		await screen.getByRole("button", { name: "Expand Products" }).click();
+		await expect.element(camera).toBeVisible();
+		await screen.getByRole("button", { name: "Collapse Products" }).click();
+		await expect.element(camera).not.toBeInTheDocument();
+	} finally {
+		mockFetch.restore();
+	}
+});
+
 // ---------------------------------------------------------------------------
 // Tests: ContentListPage – numbered pages for the list and the trash
 // ---------------------------------------------------------------------------

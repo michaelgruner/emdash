@@ -393,6 +393,21 @@ export async function findNextScheduledAt(
 	return next;
 }
 
+function visibleHierarchyGroups(type: string, options: { locale?: string; status?: string }) {
+	// Keep translation group and primary key lookups indexable, including older
+	// rows that use their own ID when translation_group is null.
+	return sql`WITH visible AS NOT MATERIALIZED (
+		SELECT id, translation_group FROM ${sql.ref(getTableName(type))}
+		WHERE deleted_at IS NULL
+		${options.status ? sql`AND status = ${options.status}` : sql``}
+		${options.locale ? sql`AND ${localeMatches("locale", options.locale)}` : sql``}
+	), members AS NOT MATERIALIZED (
+		SELECT id, translation_group AS group_id FROM visible WHERE translation_group IS NOT NULL
+		UNION ALL
+		SELECT id, id AS group_id FROM visible WHERE translation_group IS NULL
+	)`;
+}
+
 function assertPageOffset(offset: number | undefined, cursor: string | undefined): void {
 	if (offset === undefined) return;
 	if (cursor !== undefined) {
@@ -763,45 +778,107 @@ export class ContentRepository {
 		return this.mapRow(type, row);
 	}
 
+	/** Visible saved parents from a single snapshot. A missing entry differs from a visible root. */
+	async findHierarchyOwner(
+		type: string,
+		id: string,
+		options: { locale?: string; status?: string },
+	) {
+		const result = await sql<{
+			parent_group: string | null;
+		}>`${visibleHierarchyGroups(type, options)},
+			parents AS (
+				SELECT edge.child_group, edge.parent_group FROM _emdash_content_references edge
+				JOIN _emdash_relations r ON r.id = edge.relation_id
+				JOIN _emdash_collections c ON c.hierarchy_relation = r.slug
+				WHERE c.slug = ${type} AND r.parent_collection = c.slug AND r.child_collection = c.slug
+				AND r.max_parents_per_child = 1
+				AND EXISTS (SELECT 1 FROM members WHERE group_id = edge.parent_group)
+			)
+			SELECT parents.parent_group FROM members child
+			LEFT JOIN parents ON parents.child_group = child.group_id
+			WHERE child.id = ${id} LIMIT 2`.execute(this.db);
+		if (!result.rows.length) return null;
+		return {
+			parentGroups: result.rows.flatMap((row) =>
+				row.parent_group === null ? [] : [row.parent_group],
+			),
+		};
+	}
+
 	/** Page through one level of a collection's saved hierarchy. */
 	async findHierarchySiblings(
 		type: string,
 		relationId: string,
-		parent: string,
-		options: { limit: number; offset: number; status?: string; locale?: string },
+		parent: string | null,
+		options: { limit: number; offset?: number; cursor?: string; status?: string; locale?: string },
 	) {
 		const table = sql.ref(getTableName(type));
-		const hierarchy = sql`WITH visible AS (
-            SELECT id, COALESCE(translation_group, id) AS entry_group FROM ${table}
-            WHERE deleted_at IS NULL
-            ${options.status ? sql`AND status = ${options.status}` : sql``}
-            ${options.locale ? sql`AND locale = ${options.locale}` : sql``}
-        ), edges AS (
-            SELECT p.id AS parent_id, c.id AS child_id, e.sort_order
-            FROM _emdash_content_references e
-            JOIN visible p ON p.entry_group = e.parent_group
-            JOIN visible c ON c.entry_group = e.child_group
-            WHERE e.relation_id = ${relationId}
-        ), siblings AS (
-            SELECT v.id, e.sort_order FROM visible v LEFT JOIN edges e ON e.child_id = v.id
-            WHERE ${parent === "root" ? sql`e.parent_id IS NULL` : sql`e.parent_id = ${parent}`}
-        )`;
-		const rows = await sql<Record<string, unknown>>`${hierarchy}
-            SELECT entry.*, EXISTS (SELECT 1 FROM edges WHERE parent_id = s.id) AS hierarchy_has_children
-            FROM siblings s JOIN ${table} entry ON entry.id = s.id
-            ORDER BY s.sort_order, entry.id LIMIT ${options.limit} OFFSET ${options.offset}`.execute(
-			this.db,
-		);
-		const count = await sql<{
-			total: number;
-		}>`${hierarchy} SELECT COUNT(*) AS total FROM siblings`.execute(this.db);
-		return {
-			items: rows.rows.map(({ hierarchy_has_children, ...row }) => ({
-				...this.mapRow(type, row),
-				hasChildren: Boolean(hierarchy_has_children),
-			})),
-			total: Number(count.rows[0].total),
-		};
+		const visibleGroups = visibleHierarchyGroups(type, options);
+		const siblings =
+			parent === null
+				? sql`SELECT doc.id, NULL AS sort_order, NULL AS reference_id FROM visible doc
+				WHERE COALESCE(doc.translation_group, doc.id) NOT IN (
+					SELECT edge.child_group FROM _emdash_content_references edge
+					WHERE edge.relation_id = ${relationId}
+					AND EXISTS (SELECT 1 FROM members WHERE group_id = edge.parent_group)
+				)`
+				: sql`SELECT doc.id, edge.sort_order, edge.id AS reference_id FROM _emdash_content_references edge
+				CROSS JOIN ${table} doc
+				WHERE edge.relation_id = ${relationId} AND edge.parent_group = (
+					SELECT COALESCE(translation_group, id) FROM visible WHERE id = ${parent}
+				)
+				AND doc.id IN (SELECT id FROM members WHERE group_id = edge.child_group)`;
+		const level = sql`${visibleGroups}, siblings AS NOT MATERIALIZED (${siblings})`;
+		assertPageOffset(options.offset, options.cursor);
+		const cursor = options.cursor === undefined ? undefined : decodeCursor(options.cursor);
+		const firstUnread = cursor?.sortValues?.[0]?.value;
+		if (
+			cursor &&
+			(parent === null || cursor.orderValue !== parent || typeof firstUnread !== "string")
+		) {
+			throw new InvalidCursorError(options.cursor!);
+		}
+		const boundary = cursor
+			? sql`WHERE (sort_order, reference_id, id) > (SELECT sort_order, reference_id, id FROM siblings WHERE id = ${cursor.id})`
+			: sql``;
+		const cursorPage = options.offset === undefined && parent !== null;
+		const rows = await sql<Record<string, unknown>>`${level}, page AS (
+			SELECT id, sort_order, reference_id FROM siblings ${boundary} ORDER BY sort_order, reference_id, id
+			LIMIT ${options.limit + (cursorPage ? 1 : 0)} OFFSET ${options.offset ?? 0}
+		)
+			SELECT entry.*, EXISTS (
+				SELECT 1 FROM _emdash_content_references edge
+				WHERE edge.parent_group = COALESCE(entry.translation_group, entry.id)
+				AND edge.relation_id = ${relationId}
+				AND EXISTS (SELECT 1 FROM members WHERE group_id = edge.child_group)
+			) AS _hierarchy_has_children
+			FROM page JOIN ${table} entry ON entry.id = page.id
+			ORDER BY page.sort_order, page.reference_id, page.id`.execute(this.db);
+
+		// The two entries straddling the page break must still be adjacent. This also
+		// permits insertions before the break that merely renumber the saved positions.
+		if (cursor && rows.rows[0]?.id !== firstUnread) throw new InvalidCursorError(options.cursor!);
+		const items = rows.rows.slice(0, options.limit).map(({ _hierarchy_has_children, ...row }) => ({
+			...this.mapRow(type, row),
+			hasChildren: Boolean(_hierarchy_has_children),
+		}));
+		const nextRow = rows.rows[options.limit];
+		const nextCursor =
+			cursorPage && nextRow
+				? encodeCursor(parent, items.at(-1)!.id, [{ value: nextRow.id }])
+				: undefined;
+		if (cursor) return { items, nextCursor };
+		const offset = options.offset ?? 0;
+		if (
+			(items.length < options.limit || (cursorPage && !nextCursor)) &&
+			(items.length > 0 || offset === 0)
+		) {
+			return { items, total: offset + items.length };
+		}
+		const count = await sql<{ total: number }>`${level}
+			SELECT COUNT(*) AS total FROM siblings`.execute(this.db);
+		return { items, total: Number(count.rows[0].total), ...(nextCursor && { nextCursor }) };
 	}
 
 	async findManyByIds(

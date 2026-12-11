@@ -175,9 +175,22 @@ export interface PreviewUrlResponse {
 /** Timestamp column a content-list date range can target. */
 export type ContentDateField = "createdAt" | "updatedAt" | "publishedAt";
 
+export async function fetchHierarchyOwner(collection: string, id: string, locale?: string) {
+	const query = locale ? "?" + new URLSearchParams({ locale }) : "";
+	const response = await apiFetch(
+		`${API_BASE}/content/${encodeURIComponent(collection)}/${encodeURIComponent(id)}/hierarchy-owner${query}`,
+	);
+	const result = await parseApiResponse<{ owner: { parentGroups: string[] } | null }>(
+		response,
+		i18n._(msg`Failed to read hierarchy parent`),
+	);
+	return result.owner;
+}
+
 export async function fetchContentList(
 	collection: string,
 	options?: {
+		hierarchyRoot?: boolean;
 		hierarchyParent?: string;
 		cursor?: string;
 		/** 1-based page number; use instead of `cursor` for numbered pages with a `total`. */
@@ -214,6 +227,7 @@ export async function fetchContentList(
 	},
 ): Promise<FindManyResult<ContentItem>> {
 	const params = new URLSearchParams();
+	if (options?.hierarchyRoot) params.set("hierarchyRoot", "true");
 	if (options?.hierarchyParent) params.set("hierarchyParent", options.hierarchyParent);
 	if (options?.cursor) params.set("cursor", options.cursor);
 	if (options?.page !== undefined) params.set("page", String(options.page));

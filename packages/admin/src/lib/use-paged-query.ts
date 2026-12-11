@@ -60,8 +60,9 @@ export function usePagedQuery<T>({
 				: undefined,
 		[scopeHash, scopeLength],
 	);
+	const pageKey = [...scope, ...queryKey, { page, perPage }];
 	const query = useQuery({
-		queryKey: [...scope, ...queryKey, { page, perPage }],
+		queryKey: pageKey,
 		queryFn: () => queryFn({ page, perPage }),
 		placeholderData,
 		enabled,
@@ -94,6 +95,7 @@ export function usePagedQuery<T>({
 
 	return {
 		query,
+		pageKey,
 		items: isRecovering ? NO_ITEMS : (query.data?.items ?? NO_ITEMS),
 		pagination,
 	};

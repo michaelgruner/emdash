@@ -305,6 +305,11 @@ export function injectCoreRoutes(
 		entrypoint: resolveRoute("api/content/[collection]/[id]/schedule.ts"),
 	});
 
+	injectRoute({
+		pattern: "/_emdash/api/content/[collection]/[id]/hierarchy-owner",
+		entrypoint: resolveRoute("api/content/[collection]/[id]/hierarchy-owner.ts"),
+	});
+
 	// Reference field edge routes (children = parent side, parents = backlinks)
 	injectRoute({
 		pattern: "/_emdash/api/content/[collection]/[id]/references/[relation]/children",

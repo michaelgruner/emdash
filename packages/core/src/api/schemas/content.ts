@@ -163,6 +163,7 @@ const pageParam = z.coerce
 
 export const contentListQuery = cursorPaginationQuery
 	.extend({
+		hierarchyRoot: booleanParam,
 		hierarchyParent: z.string().min(1).max(64).optional(),
 		page: pageParam,
 		/** Filter by status; `all` (like omitting it) lists every status. */
