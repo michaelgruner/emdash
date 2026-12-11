@@ -375,7 +375,7 @@ export class Replica implements ReplicaHandle {
 		const writes: Array<(doc: Y.Doc) => void> = [];
 		for (const [name, value] of Object.entries(values)) {
 			const field = this.#layoutField(name);
-			const write = fieldWrite(field, value, this.#options.pluginBlockTypes);
+			const write = fieldWrite(field, value, this.#options.pluginBlocks);
 			if (!write) return null;
 			if (field.type === "portableText" || !unchanged(name, value)) writes.push(write);
 		}

@@ -173,7 +173,7 @@ function peer(room: LoopbackRoom): HeadlessEditor {
 /** The room writes a merge into the body, as it does after an outside save. */
 function merge(room: LoopbackRoom, change: (blocks: PortableTextBlock[]) => PortableTextBlock[]) {
 	const current = readField(room.doc, BODY) as PortableTextBlock[];
-	expect(writeField(room.doc, BODY, change(current), [...PLUGIN_TYPES], "merge")).toBe(true);
+	expect(writeField(room.doc, BODY, change(current), PLUGIN_BLOCKS, "merge")).toBe(true);
 }
 
 const portableText = (editor: Editor) => prosemirrorToPortableText(editor.getJSON() as never);

@@ -30,7 +30,13 @@ import {
 } from "./cache.js";
 
 type ArtifactKind = "exact" | "pattern";
-type ArtifactEntry = [id: string, source: string, destination: string, type: number];
+type ArtifactEntry = [
+	id: string,
+	source: string,
+	destination: string,
+	type: number,
+	auto?: boolean,
+];
 
 interface RedirectArtifact {
 	digest: string;
@@ -44,6 +50,7 @@ interface RuleRow {
 	destination: string;
 	type: number;
 	is_pattern: number;
+	auto: number;
 }
 
 const ARTIFACT_TARGET_BYTES = 64 * 1024;
@@ -69,7 +76,7 @@ function fnv1a(value: string): number {
 }
 
 function toEntry(rule: RedirectRule): ArtifactEntry {
-	return [rule.id, rule.source, rule.destination, rule.type];
+	return [rule.id, rule.source, rule.destination, rule.type, rule.noStore === true];
 }
 
 function entryBytes(entry: ArtifactEntry): number {
@@ -160,7 +167,7 @@ export async function publishRedirectArtifacts(db: Kysely<Database>): Promise<vo
 
 	const rows: RuleRow[] = await db
 		.selectFrom("_emdash_redirects")
-		.select(["id", "source", "destination", "type", "is_pattern"])
+		.select(["id", "source", "destination", "type", "is_pattern", "auto"])
 		.where("enabled", "=", 1)
 		.orderBy("created_at", (order) => order.asc().nullsFirst())
 		.orderBy("id", "asc")
@@ -173,6 +180,7 @@ export async function publishRedirectArtifacts(db: Kysely<Database>): Promise<vo
 				destination: row.destination,
 				type: Number(row.type),
 				isPattern: Number(row.is_pattern) === 1,
+				...(row.auto ? { noStore: true as const } : {}),
 			})),
 			null,
 		),
@@ -280,7 +288,7 @@ export async function publishRedirectChanges(db: Kysely<Database>): Promise<void
 function isArtifactEntry(value: unknown): value is ArtifactEntry {
 	return (
 		Array.isArray(value) &&
-		value.length === 4 &&
+		(value.length === 4 || (value.length === 5 && typeof value[4] === "boolean")) &&
 		typeof value[0] === "string" &&
 		typeof value[1] === "string" &&
 		typeof value[2] === "string" &&
@@ -366,8 +374,9 @@ async function loadPublishedRedirects(
 		const entries = parseEntries(link.payload);
 		if (!entries) return null;
 		const target = link.kind === "exact" ? exact : patterns;
-		for (const [id, source, destination, type] of entries) {
-			target.push({ id, source, destination, type });
+		// Older artifacts do not distinguish automatic redirects from manual rules.
+		for (const [id, source, destination, type, auto = true] of entries) {
+			target.push({ id, source, destination, type, ...(auto ? { noStore: true as const } : {}) });
 		}
 		digests.push(link.digest);
 	}
@@ -379,7 +388,8 @@ async function loadPublishedRedirects(
 async function loadRulesTable(db: Kysely<Database>): Promise<RedirectRuleSet> {
 	const redirects = await new RedirectRepository(db).findAllEnabled();
 	return toRuleSet(
-		redirects.map(({ id, source, destination, type, isPattern }) => ({
+		redirects.map(({ id, source, destination, type, isPattern, auto }) => ({
+			...(auto ? { noStore: true as const } : {}),
 			id,
 			source,
 			destination,

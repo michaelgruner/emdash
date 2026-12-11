@@ -862,7 +862,7 @@ class Run {
 		this.site = new FakeSite({
 			fields: FIELDS,
 			slug: word(),
-			pluginTypes: [PLUGIN_TYPE],
+			pluginBlocks: [{ type: PLUGIN_TYPE }],
 			data: {
 				title: word(),
 				summary: `${word()} ${word()}`,

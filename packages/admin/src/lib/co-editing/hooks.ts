@@ -141,8 +141,8 @@ function sessionOptions(manifest: AdminManifest, collection: string): SessionOpt
 		richTextFields: Object.entries(fields)
 			.filter(([, field]) => field.kind === "portableText")
 			.map(([slug]) => slug),
-		pluginBlockTypes: Object.values(manifest.plugins).flatMap(
-			(plugin) => plugin.portableTextBlocks?.map((block) => block.type) ?? [],
+		pluginBlocks: Object.values(manifest.plugins).flatMap(
+			(plugin) => plugin.portableTextBlocks ?? [],
 		),
 	};
 }

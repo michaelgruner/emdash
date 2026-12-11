@@ -86,8 +86,8 @@ async function loadEntry(runtime: EmDashRuntime, entry: EntryRef): Promise<Loade
 		})),
 		hash: manifest.hash,
 		// Every plugin's, enabled or not, as the admin builds its editor schema.
-		pluginTypes: Object.values(manifest.plugins).flatMap(
-			(plugin) => plugin.portableTextBlocks?.map((block) => block.type) ?? [],
+		pluginBlocks: Object.values(manifest.plugins).flatMap(
+			(plugin) => plugin.portableTextBlocks?.map(({ type, content }) => ({ type, content })) ?? [],
 		),
 	};
 }

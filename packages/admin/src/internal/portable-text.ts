@@ -24,3 +24,4 @@ export {
 	UnsupportedPortableTextMarksError,
 } from "@emdash-cms/internal-utils/portable-text-marks";
 export { UnsafePortableTextTableError } from "@emdash-cms/internal-utils/portable-text-table";
+export type { PluginContentDefinition } from "../lib/plugin-content.js";

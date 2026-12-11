@@ -25,7 +25,9 @@ const DISABLED = { id: "user_disabled", role: Role.EDITOR as RoleLevel };
 const callouts = definePlugin({
 	id: "callouts",
 	version: "1.0.0",
-	admin: { portableTextBlocks: [{ type: "callout", label: "Callout" }] },
+	admin: {
+		portableTextBlocks: [{ type: "callout", label: "Callout", content: { field: "body" } }],
+	},
 });
 
 describeEachDialect("RoomSite", (dialect) => {
@@ -133,7 +135,7 @@ describeEachDialect("RoomSite", (dialect) => {
 				trashed: false,
 				data: { title: "Original" },
 				hash: (await runtime.getManifest()).hash,
-				pluginTypes: ["callout"],
+				pluginBlocks: [{ type: "callout", content: { field: "body" } }],
 			});
 			expect(loaded.fields).toEqual(
 				expect.arrayContaining([
@@ -179,7 +181,9 @@ describeEachDialect("RoomSite", (dialect) => {
 		it("takes block types from every plugin, enabled or not", async () => {
 			await runtime.setPluginStatus("callouts", "inactive");
 
-			expect((await load(await createEntry())).pluginTypes).toEqual(["callout"]);
+			expect((await load(await createEntry())).pluginBlocks).toEqual([
+				{ type: "callout", content: { field: "body" } },
+			]);
 		});
 
 		it("loads an entry in Trash as trashed, and none once it's gone", async () => {

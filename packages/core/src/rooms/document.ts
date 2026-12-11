@@ -48,10 +48,10 @@ export function storedValues(
  * otherwise represent, such as a table the converter refuses.
  */
 export function buildDocument(
-	entry: Pick<LoadedEntry, "data" | "fields" | "slug" | "pluginTypes">,
+	entry: Pick<LoadedEntry, "data" | "fields" | "slug" | "pluginBlocks">,
 ): Y.Doc {
 	const doc = new Y.Doc({ gc: true });
-	const pluginTypes = new Set(entry.pluginTypes);
+	const pluginTypes = new Set(entry.pluginBlocks.map((block) => block.type));
 	const values = storedValues(entry);
 	const map = doc.getMap(FIELDS_MAP);
 	doc.transact(() => {
@@ -63,7 +63,7 @@ export function buildDocument(
 				}
 				prosemirrorJSONToYXmlFragment(
 					editorSchema(),
-					portableTextToProsemirror(value ?? [], pluginTypes),
+					portableTextToProsemirror(value ?? [], pluginTypes, entry.pluginBlocks),
 					doc.getXmlFragment(fragmentName(field.slug)),
 				);
 			} else if (value !== undefined) {

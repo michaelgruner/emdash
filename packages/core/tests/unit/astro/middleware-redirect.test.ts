@@ -85,7 +85,7 @@ describe("redirect middleware — issue #808", () => {
 		invalidateRedirectCache();
 		db = await setupTestDatabase();
 		const repo = new RedirectRepository(db);
-		await repo.create({ source: "/old", destination: "/new", type: 301 });
+		await repo.create({ source: "/old", destination: "/new", type: 301, auto: true });
 		await repo.create({
 			source: "/legacy/[slug]",
 			destination: "/posts/[slug]",
@@ -1149,9 +1149,28 @@ describe("redirect middleware — responses the route cache stores", () => {
 		expect(cache.options).toEqual({ tags: [] });
 	});
 
-	it("redirects a stored render when another isolate has added a redirect for its path", async () => {
+	it("keeps an automatic redirect out of the route cache on an early hit", async () => {
+		await repo.create({
+			source: "/old-product",
+			destination: "/new-product",
+			type: 301,
+			auto: true,
+		});
+		await publishRedirectArtifacts(db);
 		await warm();
-		await repo.create({ source: "/page", destination: "/moved", type: 301 });
+		const cache = storingRouteCache({ maxAge: 300 });
+		const { context } = buildContext({ pathname: "/old-product", cache });
+		const next = vi.fn(async () => new Response("page"));
+		const response = await runMiddleware(context, next);
+		expect(next).not.toHaveBeenCalled();
+		expect(response.headers.get("Location")).toBe("/new-product");
+		expect(response.headers.get("Cache-Control")).toBe("no-store");
+		expect(cache.set).toHaveBeenCalledWith(false);
+	});
+
+	it("redirects a stored render when another isolate has added an automatic redirect for its path", async () => {
+		await warm();
+		await repo.create({ source: "/page", destination: "/moved", type: 301, auto: true });
 		await publishRedirectArtifacts(db);
 
 		const cache = storingRouteCache();

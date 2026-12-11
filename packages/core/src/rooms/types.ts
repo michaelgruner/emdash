@@ -3,6 +3,7 @@
  * internal and can change until co-editing is stable.
  */
 
+import type { PluginContentDefinition } from "@emdash-cms/admin/internal/portable-text";
 import type {
 	CloseCode,
 	OutsideValue,
@@ -191,8 +192,8 @@ export interface LoadedEntry {
 	fields: Array<{ slug: string; type: FieldType; validation?: FieldValidation | null }>;
 	/** The admin manifest hash. */
 	hash: string;
-	/** Block types plugins register, which the shared editor schema takes. */
-	pluginTypes: string[];
+	/** Plugin blocks and their editable content slots, as declared in the manifest. */
+	pluginBlocks: readonly PluginContentDefinition[];
 }
 
 export interface CheckpointInput {

@@ -1,7 +1,6 @@
 import { Button } from "@cloudflare/kumo";
 import { useLingui } from "@lingui/react/macro";
 import { Pencil, Trash } from "@phosphor-icons/react";
-import { Node, mergeAttributes } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { NodeViewProps } from "@tiptap/react";
@@ -12,8 +11,10 @@ import {
 	useEditorState,
 } from "@tiptap/react";
 
-import { usePluginRegistry, pluginBlockSettings } from "../../lib/plugin-content.js";
+import { pluginBlockSettings } from "../../lib/plugin-content.js";
 import { getLocaleDir } from "../../locales/config.js";
+import { PluginContainerNode, PluginContentNode } from "../../portable-text/schema.js";
+import { usePluginRegistry } from "./PluginBlockNode.js";
 
 function nestedMedia(doc: ProseMirrorNode) {
 	const counts = new Map<string, number>();
@@ -35,30 +36,6 @@ function nestedMedia(doc: ProseMirrorNode) {
 		counts.set(identity, (counts.get(identity) ?? 0) + 1);
 	});
 	return counts;
-}
-
-function jsonAttribute(name: string, fallback: unknown) {
-	return {
-		default: fallback,
-		parseHTML: (element: HTMLElement) => {
-			try {
-				return JSON.parse(element.getAttribute(name) ?? "null") ?? fallback;
-			} catch {
-				return fallback;
-			}
-		},
-		renderHTML: (attributes: Record<string, unknown>) => {
-			const key =
-				name === "data-plugin-type"
-					? "blockType"
-					: name === "data-plugin-id"
-						? "id"
-						: name === "data-plugin-config"
-							? "contentConfig"
-							: "data";
-			return { [name]: JSON.stringify(attributes[key]) };
-		},
-	};
 }
 
 function PluginContainerView({ node, editor, getPos, deleteNode }: NodeViewProps) {
@@ -262,35 +239,13 @@ function PluginContentView({ node, editor, getPos, deleteNode }: NodeViewProps) 
 	);
 }
 
-export const PluginContainerExtension = Node.create({
-	name: "pluginContainer",
-	group: "block",
-	content: "pluginContent*",
-	isolating: true,
-	defining: true,
-	draggable: true,
-	addAttributes() {
-		return {
-			blockType: jsonAttribute("data-plugin-type", null),
-			id: jsonAttribute("data-plugin-id", null),
-			data: jsonAttribute("data-plugin-data", {}),
-			contentConfig: jsonAttribute("data-plugin-config", null),
-		};
-	},
-	parseHTML() {
-		return [{ tag: "div[data-plugin-container]" }];
-	},
-	renderHTML({ HTMLAttributes }) {
-		return ["div", mergeAttributes(HTMLAttributes, { "data-plugin-container": "" }), 0];
-	},
+export const PluginContainerExtension = PluginContainerNode.extend({
 	addNodeView() {
 		return ReactNodeViewRenderer(PluginContainerView);
 	},
 });
 
-export const PluginContentExtension = Node.create({
-	name: "pluginContent",
-	selectable: false,
+export const PluginContentExtension = PluginContentNode.extend<{ onBlockedMedia: () => void }>({
 	addKeyboardShortcuts() {
 		return {
 			"Mod-Enter": () => {
@@ -308,21 +263,6 @@ export const PluginContentExtension = Node.create({
 				return false;
 			},
 		};
-	},
-	content: "(block | topBlock)+",
-	isolating: true,
-	defining: true,
-	addAttributes() {
-		return {
-			blockType: jsonAttribute("data-plugin-type", null),
-			data: jsonAttribute("data-plugin-data", {}),
-		};
-	},
-	parseHTML() {
-		return [{ tag: "div[data-plugin-content]" }];
-	},
-	renderHTML({ HTMLAttributes }) {
-		return ["div", mergeAttributes(HTMLAttributes, { "data-plugin-content": "" }), 0];
 	},
 	addNodeView() {
 		return ReactNodeViewRenderer(PluginContentView);

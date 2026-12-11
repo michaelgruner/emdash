@@ -72,7 +72,7 @@ vi.mock("../src/components/ContentEditor", () => ({
 		onQuickCreateByline,
 		onQuickEditByline,
 	}: {
-		item?: { data?: { title?: string }; slug?: string | null };
+		item?: { data?: { title?: string }; slug?: string | null; draftSlug?: string | null };
 		onSave?: (payload: { data: Record<string, unknown> }) => void;
 		onAutosave?: (payload: { data: Record<string, unknown>; slug?: string }) => void;
 		onAuthorChange?: (authorId: string | null) => void;
@@ -98,7 +98,8 @@ vi.mock("../src/components/ContentEditor", () => ({
 		return (
 			<div data-testid="content-editor">
 				<div data-testid="mock-title">{item?.data?.title ?? ""}</div>
-				<div data-testid="mock-slug">{item?.slug ?? ""}</div>
+				<div data-testid="mock-slug">{item?.draftSlug ?? item?.slug ?? ""}</div>
+				<div data-testid="mock-public-slug">{item?.slug ?? ""}</div>
 				<div data-testid="is-saving">{isSaveFeedbackActive ? "saving" : "idle"}</div>
 				<div data-testid="manual-save-blocked">{isSaving ? "blocked" : "ready"}</div>
 				<div data-testid="autosave-blocked">{isSaving || isAutosaving ? "blocked" : "ready"}</div>
@@ -1823,6 +1824,7 @@ describe("ContentEditPage – autosave cache patching", () => {
 		await waitFor(() => {
 			expect(screen.getByTestId("mock-title").element().textContent).toBe("Autosaved Title");
 			expect(screen.getByTestId("mock-slug").element().textContent).toBe("autosaved-title");
+			expect(screen.getByTestId("mock-public-slug").element().textContent).toBe("published-slug");
 		});
 	});
 

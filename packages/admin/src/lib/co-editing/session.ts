@@ -7,6 +7,7 @@
 import { CLOSE_CODES, type Notice, type RoomAccess } from "../../co-editing/types.js";
 import { ApiResponseError, type AdminManifest } from "../api/client.js";
 import type { JoinOutcome, JoinRequest, RecoveryInput, RoomFingerprint } from "../api/rooms.js";
+import type { PluginContentDefinition } from "../plugin-content.js";
 import type { TransportHealth } from "./transport-health.js";
 import type { CoEditing, RoomEditing, RoomEvent } from "./types.js";
 
@@ -508,7 +509,7 @@ export interface ReplicaHandle {
 export interface ReplicaOptions {
 	/** The session's pinned `portableText` fields, stored as fragments. */
 	readonly richTextFields: readonly string[];
-	readonly pluginBlockTypes: readonly string[];
+	readonly pluginBlocks: readonly PluginContentDefinition[];
 	readonly clock: Clock;
 }
 
@@ -536,7 +537,7 @@ export interface SessionOptions {
 	readonly manifest: AdminManifest;
 	readonly fingerprint: RoomFingerprint;
 	readonly richTextFields: readonly string[];
-	readonly pluginBlockTypes: readonly string[];
+	readonly pluginBlocks: readonly PluginContentDefinition[];
 }
 
 export interface CoEditingSession {
@@ -687,7 +688,7 @@ export function createCoEditingSession(
 		if (disposed || current !== generation) return;
 		replica ??= module.createReplica({
 			richTextFields: options.richTextFields,
-			pluginBlockTypes: options.pluginBlockTypes,
+			pluginBlocks: options.pluginBlocks,
 			clock: deps.clock,
 		});
 		connection = replica.connect({ url, token }, connectionEvents(current), deps.openSocket);

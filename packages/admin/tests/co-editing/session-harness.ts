@@ -122,7 +122,7 @@ export function startSession(
 		manifest,
 		fingerprint: FINGERPRINT,
 		richTextFields,
-		pluginBlockTypes: [],
+		pluginBlocks: [],
 	});
 	return {
 		session,

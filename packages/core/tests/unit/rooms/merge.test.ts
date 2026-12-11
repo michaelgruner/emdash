@@ -25,10 +25,10 @@ const body: DocumentField = { slug: "body", type: "portableText" };
 const meta: DocumentField = { slug: "meta", type: "json" };
 const fields = [title, body, meta];
 
-type Entry = Pick<LoadedEntry, "rev" | "data" | "fields" | "slug" | "pluginTypes">;
+type Entry = Pick<LoadedEntry, "rev" | "data" | "fields" | "slug" | "pluginBlocks">;
 
 function loaded(rev: string, data: Record<string, unknown>, slug: string | null = "post"): Entry {
-	return { rev, data, fields, slug, pluginTypes: [] };
+	return { rev, data, fields, slug, pluginBlocks: [] };
 }
 
 function paragraph(key: string, text: string) {

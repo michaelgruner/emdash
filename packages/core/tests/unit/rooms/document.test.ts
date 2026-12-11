@@ -43,7 +43,7 @@ function entry(
 	slug: string | null = "post",
 	pluginTypes: string[] = [],
 ) {
-	return { data, fields, slug, pluginTypes };
+	return { data, fields, slug, pluginBlocks: pluginTypes.map((type) => ({ type })) };
 }
 
 function paragraph(key: string, text: string) {
@@ -72,6 +72,30 @@ function touchedBy(doc: Y.Doc, change: () => void): Set<string> {
 }
 
 describe("buildDocument and readField", () => {
+	it("opens nested plugin content inline and retains its identity through a room update", () => {
+		const pluginBlocks = [{ type: "callout", content: { field: "body" } }];
+		const callout = (text: string) => [
+			{
+				_type: "callout",
+				_key: "outer",
+				body: [{ _type: "callout", _key: "inner", body: [paragraph("p1", text)] }],
+			},
+		];
+		const doc = buildDocument({ ...entry({ body: callout("Before") }), pluginBlocks });
+		const outer = doc.getXmlFragment("field:body").get(0) as Y.XmlElement;
+		const slot = outer.get(0) as Y.XmlElement;
+		const inner = slot.get(0) as Y.XmlElement;
+		expect([outer.nodeName, slot.nodeName, inner.nodeName]).toEqual([
+			"pluginContainer",
+			"pluginContent",
+			"pluginContainer",
+		]);
+		expect(readField(doc, body)).toEqual(callout("Before"));
+		expect(writeField(doc, body, callout("After"), pluginBlocks, "merge")).toBe(true);
+		expect(slot.get(0)).toBe(inner);
+		expect(readField(doc, body)).toEqual(callout("After"));
+	});
+
 	it.each(editorFixtures)(
 		"reads back $name as the shared document round trip gives it",
 		({ blocks, pluginTypes }) => {
@@ -199,7 +223,7 @@ describe("layoutFields", () => {
 			data: { title: "Hi", count: 2, body: [paragraph("a", "Body")] },
 			fields: [title, count, body],
 			slug: "post",
-			pluginTypes: [],
+			pluginBlocks: [],
 		});
 		const doc = new Y.Doc();
 		Y.applyUpdate(doc, Y.encodeStateAsUpdate(built));

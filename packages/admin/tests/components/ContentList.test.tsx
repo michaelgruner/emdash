@@ -384,14 +384,14 @@ describe("ContentList", () => {
 				.spyOn(contentApi, "fetchContentList")
 				.mockResolvedValue({ items: [makeItem({ id: "guide", data: { title: "Guide" } })] });
 			function Browser() {
-				const [page, setPage] = React.useState(0);
+				const [rootPage, setRootPage] = React.useState(0);
 				const [refreshed, setRefreshed] = React.useState(false);
 				const client = useQueryClient();
-				const current = [roots[page]!];
+				const current = [roots[rootPage]!];
 				const tree = useContentHierarchy("docs", "en", current, true, ["test-roots"]);
 				return (
 					<>
-						<button onClick={() => setPage(1)}>Next root</button>
+						<button onClick={() => setRootPage(1)}>Next root</button>
 						<button
 							onClick={async () => {
 								await client.invalidateQueries({ queryKey: ["content", "docs"] });

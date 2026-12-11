@@ -27,11 +27,11 @@ import {
 	Cube,
 	ListBullets,
 } from "@phosphor-icons/react";
+import type { Editor } from "@tiptap/core";
 import type { NodeViewProps } from "@tiptap/react";
 import { ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import * as React from "react";
 
-import { usePluginRegistry } from "../../lib/plugin-content.js";
 import { cn } from "../../lib/utils";
 import { PluginBlockNode } from "../../portable-text/schema.js";
 import { PORTABLE_TEXT_BLOCK_ATTR } from "./portableTextIdentity.js";
@@ -63,6 +63,37 @@ export interface PluginBlockDef {
 // =============================================================================
 // Plugin Block Registry (stored per-editor instance via TipTap extension storage)
 // =============================================================================
+
+const EMPTY_REGISTRY = new Map<string, PluginBlockDef>();
+
+/** Read the registry from editor storage */
+function getRegistry(editor: {
+	storage: Record<string, Record<string, unknown>>;
+}): Map<string, PluginBlockDef> {
+	const storage = editor.storage.pluginBlock;
+	// eslint-disable-next-line typescript/no-unsafe-type-assertion -- populated by registerPluginBlocks in this editor
+	return (storage?.registry as Map<string, PluginBlockDef>) ?? EMPTY_REGISTRY;
+}
+
+export function usePluginRegistry(editor: Editor): Map<string, PluginBlockDef> {
+	// eslint-disable-next-line typescript/no-unsafe-type-assertion -- pluginBlock storage is registered by the editor extension
+	const registryEditor = editor as unknown as { storage: Record<string, Record<string, unknown>> };
+	const subscribe = React.useCallback(
+		(listener: () => void) => {
+			// eslint-disable-next-line typescript/no-unsafe-type-assertion -- PluginBlockExtension initializes this listener set
+			const listeners = registryEditor.storage.pluginBlock?.registryListeners as
+				| Set<() => void>
+				| undefined;
+			listeners?.add(listener);
+			return () => {
+				listeners?.delete(listener);
+			};
+		},
+		[registryEditor],
+	);
+	const getSnapshot = React.useCallback(() => getRegistry(registryEditor), [registryEditor]);
+	return React.useSyncExternalStore(subscribe, getSnapshot);
+}
 
 /** Register plugin block definitions into editor storage so the node view can look up metadata */
 export function registerPluginBlocks(

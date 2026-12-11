@@ -261,7 +261,7 @@ describe("inline component editing", () => {
 		await page.getByRole("button", { name: "Save", exact: true }).click();
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("This component changed or was removed");
+			.toHaveTextContent("This block was deleted, so your changes can't be saved.");
 		expect(editor.state.doc.firstChild?.attrs.data.title).toBe("Second");
 		expect(editor.state.doc.firstChild?.textContent).toBe("Second body");
 	});

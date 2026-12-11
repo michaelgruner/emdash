@@ -233,7 +233,11 @@ function richTextProblem(value: unknown, state: EditorDraftState): string | null
 		return `uses marks the rich text editor doesn't support: ${marks.join(", ")}`;
 	}
 	try {
-		portableTextToProsemirror(value, new Set(state.pluginBlocks.map((block) => block.type)));
+		portableTextToProsemirror(
+			value,
+			new Set(state.pluginBlocks.map((block) => block.type)),
+			state.pluginBlocks,
+		);
 		return null;
 	} catch {
 		return "the rich text editor can't load this value";

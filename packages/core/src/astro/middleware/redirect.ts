@@ -135,7 +135,10 @@ function redirectResponse(
 	}
 	const response = context.redirect(encodeLocation(destination), code);
 	// A redirect can be removed when its source becomes a live URL again.
-	response.headers.set("Cache-Control", "no-store");
+	if (redirect.noStore) {
+		context.cache?.set(false);
+		response.headers.set("Cache-Control", "no-store");
+	}
 	return response;
 }
 
@@ -317,10 +320,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
 		if (match) {
 			const redirected = redirectResponse(context, repo, match);
-			if (redirected) {
-				routeCache?.set(false);
-				return redirected;
-			}
+			if (redirected) return redirected;
 		}
 
 		const response = await next();

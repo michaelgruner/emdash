@@ -600,7 +600,7 @@ export class SchemaRegistry {
 				comments_enabled: input.commentsEnabled ? 1 : 0,
 				edit_locking: input.editLocking === false ? 0 : 1,
 				url_pattern: input.urlPattern ?? null,
-				hierarchy_relation: input.hierarchyRelation ?? null,
+				hierarchy_relation: input.hierarchyRelation,
 			};
 
 			if (capture.captureRequired) {
@@ -767,7 +767,7 @@ export class SchemaRegistry {
 					comments_enabled: input.commentsEnabled ? 1 : 0,
 					edit_locking: input.editLocking === false ? 0 : 1,
 					url_pattern: input.urlPattern ?? null,
-					hierarchy_relation: input.hierarchyRelation ?? null,
+					hierarchy_relation: input.hierarchyRelation,
 				};
 				const rows = fieldRows.map((row) => ({
 					...row,

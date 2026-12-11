@@ -2,7 +2,7 @@ import { hasPermission } from "@emdash-cms/auth";
 import type { APIRoute } from "astro";
 
 import { requirePerm } from "#api/authorize.js";
-import { apiSuccess, handleError, requireDb } from "#api/error.js";
+import { apiError, apiSuccess, handleError } from "#api/error.js";
 import { isParseError, parseQuery } from "#api/parse.js";
 import { localeFilterQuery } from "#api/schemas/common.js";
 import { ContentRepository } from "#db/repositories/content.js";
@@ -12,8 +12,7 @@ export const prerender = false;
 export const GET: APIRoute = async ({ params, url, locals: { emdash, user } }) => {
 	const denied = requirePerm(user, "content:read");
 	if (denied) return denied;
-	const unavailable = requireDb(emdash?.db);
-	if (unavailable) return unavailable;
+	if (!emdash?.db) return apiError("NOT_CONFIGURED", "EmDash is not initialized", 500);
 	const query = parseQuery(url, localeFilterQuery);
 	if (isParseError(query)) return query;
 	try {

@@ -437,6 +437,73 @@ export const ImageNode = Node.create({
 	},
 });
 
+function jsonAttribute(name: string, fallback: unknown) {
+	return {
+		default: fallback,
+		parseHTML: (element: HTMLElement) => {
+			try {
+				return JSON.parse(element.getAttribute(name) ?? "null") ?? fallback;
+			} catch {
+				return fallback;
+			}
+		},
+		renderHTML: (attributes: Record<string, unknown>) => {
+			const key =
+				name === "data-plugin-type"
+					? "blockType"
+					: name === "data-plugin-id"
+						? "id"
+						: name === "data-plugin-config"
+							? "contentConfig"
+							: "data";
+			return { [name]: JSON.stringify(attributes[key]) };
+		},
+	};
+}
+
+export const PluginContainerNode = Node.create({
+	name: "pluginContainer",
+	group: "block",
+	content: "pluginContent*",
+	isolating: true,
+	defining: true,
+	draggable: true,
+	addAttributes() {
+		return {
+			blockType: jsonAttribute("data-plugin-type", null),
+			id: jsonAttribute("data-plugin-id", null),
+			data: jsonAttribute("data-plugin-data", {}),
+			contentConfig: jsonAttribute("data-plugin-config", null),
+		};
+	},
+	parseHTML() {
+		return [{ tag: "div[data-plugin-container]" }];
+	},
+	renderHTML({ HTMLAttributes }) {
+		return ["div", mergeAttributes(HTMLAttributes, { "data-plugin-container": "" }), 0];
+	},
+});
+
+export const PluginContentNode = Node.create({
+	name: "pluginContent",
+	selectable: false,
+	content: "(block | topBlock)+",
+	isolating: true,
+	defining: true,
+	addAttributes() {
+		return {
+			blockType: jsonAttribute("data-plugin-type", null),
+			data: jsonAttribute("data-plugin-data", {}),
+		};
+	},
+	parseHTML() {
+		return [{ tag: "div[data-plugin-content]" }];
+	},
+	renderHTML({ HTMLAttributes }) {
+		return ["div", mergeAttributes(HTMLAttributes, { "data-plugin-content": "" }), 0];
+	},
+});
+
 export const PluginBlockNode = Node.create({
 	name: "pluginBlock",
 	group: "block",
@@ -564,6 +631,8 @@ export function portableTextExtensions(): AnyExtension[] {
 		GalleryNode,
 		ImageNode,
 		PluginBlockNode,
+		PluginContainerNode,
+		PluginContentNode,
 		SubscriptMark,
 		SuperscriptMark,
 		PortableTextTable,

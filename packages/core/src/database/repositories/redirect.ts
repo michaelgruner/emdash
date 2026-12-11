@@ -130,6 +130,13 @@ const REDIRECT_WRITE_LEASE_MS = 30_000;
 const REDIRECT_WRITE_LOCK_ATTEMPTS = 5;
 const POSTGRES_REDIRECT_LOCK_KEY = 1_168_624_763;
 
+/** The path the redirect middleware sees, including the Astro base and the URL pattern\'s trailing slash. */
+export function contentRedirectPath(options: Parameters<typeof interpolateUrlPattern>[0]): string {
+	const path = interpolateUrlPattern(options);
+	const suffix = options.pattern?.endsWith("/") && !path.endsWith("/") ? "/" : "";
+	return getBasePath() + path + suffix;
+}
+
 /** The forms of `path` the redirect middleware treats as the same request path. */
 export function redirectPathVariants(path: string): string[] {
 	const bare = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
@@ -588,28 +595,21 @@ export class RedirectRepository {
 		oldPublishedAt?: string | null,
 		newPublishedAt?: string | null,
 	): Promise<Redirect | null> {
-		const base = getBasePath();
-		const withPatternSlash = (path: string) =>
-			urlPattern?.endsWith("/") && !path.endsWith("/") ? `${path}/` : path;
 		return this.withWriteLock(async (fence, repository) => {
-			const oldUrl = `${base}${withPatternSlash(
-				interpolateUrlPattern({
-					pattern: urlPattern,
-					collection,
-					slug: oldSlug,
-					id: contentId,
-					date: oldPublishedAt,
-				}),
-			)}`;
-			const newUrl = `${base}${withPatternSlash(
-				interpolateUrlPattern({
-					pattern: urlPattern,
-					collection,
-					slug: newSlug,
-					id: contentId,
-					date: newPublishedAt,
-				}),
-			)}`;
+			const oldUrl = contentRedirectPath({
+				pattern: urlPattern,
+				collection,
+				slug: oldSlug,
+				id: contentId,
+				date: oldPublishedAt,
+			});
+			const newUrl = contentRedirectPath({
+				pattern: urlPattern,
+				collection,
+				slug: newSlug,
+				id: contentId,
+				date: newPublishedAt,
+			});
 
 			// A redirect from a URL to itself would make the page unreachable
 			if (oldUrl === newUrl) return null;

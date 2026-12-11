@@ -176,10 +176,8 @@ export interface PreviewUrlResponse {
 export type ContentDateField = "createdAt" | "updatedAt" | "publishedAt";
 
 export async function fetchHierarchyOwner(collection: string, id: string, locale?: string) {
-	const query = locale ? "?" + new URLSearchParams({ locale }) : "";
-	const response = await apiFetch(
-		`${API_BASE}/content/${encodeURIComponent(collection)}/${encodeURIComponent(id)}/hierarchy-owner${query}`,
-	);
+	const path = apiPath`${API_BASE_PATH}/content/${collection}/${id}/hierarchy-owner`;
+	const response = await apiFetch(withQuery(path, { locale }));
 	const result = await parseApiResponse<{ owner: { parentGroups: string[] } | null }>(
 		response,
 		i18n._(msg`Failed to read hierarchy parent`),

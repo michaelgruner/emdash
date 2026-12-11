@@ -33,7 +33,7 @@ export interface FakeEntryInit {
 	status?: string;
 	authorId?: string | null;
 	hash?: string;
-	pluginTypes?: string[];
+	pluginBlocks?: LoadedEntry["pluginBlocks"];
 }
 
 export interface OutsideWrite {
@@ -80,7 +80,7 @@ export class FakeSite implements RoomSite {
 			data: structuredClone(init.data ?? {}),
 			fields: init.fields ?? [],
 			hash: init.hash ?? "schema-1",
-			pluginTypes: init.pluginTypes ?? [],
+			pluginBlocks: init.pluginBlocks ?? [],
 		};
 	}
 

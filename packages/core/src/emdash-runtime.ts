@@ -4590,9 +4590,7 @@ export class EmDashRuntime {
 			...(actor ? { editedBy: [actor.id] } : {}),
 		};
 
-		const collectionInfo = await this.schemaRegistry
-			.getCollectionWithFields(collection)
-			.catch(() => null);
+		const collectionInfo = await this.schemaRegistry.getCollectionWithFields(collection);
 
 		if (collectionInfo?.hierarchyRelation) {
 			try {
@@ -4862,7 +4860,12 @@ export class EmDashRuntime {
 		// merge below: each of those needs the field list and the registry does not cache.
 		// Slug-only and reference-only saves also need the collection's revision support.
 		let collectionInfo: CollectionWithFields | null = null;
-		if (bodyWithoutRev.data || bodyWithoutRev.references || bodyWithoutRev.slug !== undefined || body.slugSegment !== undefined) {
+		if (
+			bodyWithoutRev.data ||
+			bodyWithoutRev.references ||
+			bodyWithoutRev.slug !== undefined ||
+			body.slugSegment !== undefined
+		) {
 			try {
 				collectionInfo = await this.schemaRegistry.getCollectionWithFields(collection);
 			} catch (error) {

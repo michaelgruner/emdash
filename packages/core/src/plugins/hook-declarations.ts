@@ -46,6 +46,7 @@ const entryFields = {
 	id: anyValue,
 	type: anyValue,
 	slug: anyValue,
+	draftSlug: anyValue,
 	status: anyValue,
 	data: anyValue,
 	authorId: anyValue,

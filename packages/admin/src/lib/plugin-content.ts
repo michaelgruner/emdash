@@ -1,9 +1,6 @@
-import type { Editor } from "@tiptap/core";
-import * as React from "react";
-
 import type { PluginBlockDef } from "../components/editor/PluginBlockNode.js";
 
-const EMPTY_REGISTRY = new Map<string, PluginBlockDef>();
+export type PluginContentDefinition = Pick<PluginBlockDef, "type" | "content">;
 
 const PARAGRAPH_BREAK = /\n\s*\n/;
 
@@ -23,7 +20,7 @@ function record(value: unknown): Record<string, unknown> {
 
 export function editablePluginNode(
 	node: PluginContentNode,
-	definition: PluginBlockDef,
+	definition: PluginContentDefinition,
 	convert: (blocks: unknown[]) => PluginContentNode[],
 ): PluginContentNode {
 	const config = definition.content;
@@ -97,15 +94,6 @@ export function serializePluginContainer(
 	return { type: "pluginBlock", attrs: { ...node.attrs, data } };
 }
 
-/** Read the registry from editor storage */
-export function getRegistry(editor: {
-	storage: Record<string, Record<string, unknown>>;
-}): Map<string, PluginBlockDef> {
-	const storage = editor.storage.pluginBlock;
-	// eslint-disable-next-line typescript/no-unsafe-type-assertion -- populated by registerPluginBlocks in this editor
-	return (storage?.registry as Map<string, PluginBlockDef>) ?? EMPTY_REGISTRY;
-}
-
 export function pluginBlockSettings(definition: PluginBlockDef, item = false): PluginBlockDef {
 	const config = definition.content;
 	if (!config) return definition;
@@ -155,24 +143,4 @@ function contentConfig(value: unknown): PluginBlockDef["content"] {
 		};
 	}
 	return { field: value.field, legacyField: value.legacyField };
-}
-
-export function usePluginRegistry(editor: Editor): Map<string, PluginBlockDef> {
-	// eslint-disable-next-line typescript/no-unsafe-type-assertion -- pluginBlock storage is registered by the editor extension
-	const registryEditor = editor as unknown as { storage: Record<string, Record<string, unknown>> };
-	const subscribe = React.useCallback(
-		(listener: () => void) => {
-			// eslint-disable-next-line typescript/no-unsafe-type-assertion -- PluginBlockExtension initializes this listener set
-			const listeners = registryEditor.storage.pluginBlock?.registryListeners as
-				| Set<() => void>
-				| undefined;
-			listeners?.add(listener);
-			return () => {
-				listeners?.delete(listener);
-			};
-		},
-		[registryEditor],
-	);
-	const getSnapshot = React.useCallback(() => getRegistry(registryEditor), [registryEditor]);
-	return React.useSyncExternalStore(subscribe, getSnapshot);
 }

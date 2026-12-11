@@ -203,7 +203,6 @@ const MIGRATIONS: Readonly<Record<string, Migration>> = Object.freeze({
 	"089_auto_seed_completion": m089,
 	"090_redirect_enable_loop_guard": m090,
 	"091_redirect_artifacts": m091,
-	"092_collection_hierarchy": hierarchyMigration,
 	"092_plugin_kv_options": m092,
 	"093_menu_item_orphans": m093,
 	"094_media_usage_file_url_reindex": m094,
@@ -214,7 +213,12 @@ const MIGRATIONS: Readonly<Record<string, Migration>> = Object.freeze({
 	"099_editorial_comments": m099,
 	"100_options_prefix_index": m100,
 	"101_verify_setup_owner_email": m101,
+	"102_collection_hierarchy": hierarchyMigration,
 });
+
+// The 1.4 fork recorded this migration before upstream assigned its own 092.
+// Keep that record in its original position only on databases that already have it.
+const LEGACY_HIERARCHY = "092_collection_hierarchy";
 
 /** Ordered names from the statically registered migration set. */
 export const MIGRATION_NAMES: readonly string[] = Object.freeze(Object.keys(MIGRATIONS));
@@ -228,8 +232,10 @@ export const MIGRATION_COUNT = MIGRATION_NAMES.length;
  * This approach works well with bundlers and avoids filesystem access.
  */
 class StaticMigrationProvider implements MigrationProvider {
+	constructor(private readonly migrations: Readonly<Record<string, Migration>>) {}
+
 	async getMigrations(): Promise<Record<string, Migration>> {
-		return MIGRATIONS;
+		return this.migrations;
 	}
 }
 
@@ -340,14 +346,27 @@ export interface MigrationOptions {
 	latestMigrationApplied?: boolean | null;
 }
 
-export function createMigrator(db: Kysely<Database>, options?: MigrationOptions): Migrator {
+export function createMigrator(
+	db: Kysely<Database>,
+	options?: MigrationOptions,
+	migrations = MIGRATIONS,
+): Migrator {
 	return new Migrator({
 		db,
-		provider: new StaticMigrationProvider(),
+		provider: new StaticMigrationProvider(migrations),
 		migrationTableName: MIGRATION_TABLE,
 		migrationLockTableName: MIGRATION_LOCK_TABLE,
 		migrationTableSchema: options?.migrationTableSchema,
 	});
+}
+
+async function migratorForDatabase(db: Kysely<Database>, options?: MigrationOptions) {
+	const legacy = await isMigrationApplied(db, LEGACY_HIERARCHY, options);
+	return createMigrator(
+		db,
+		options,
+		legacy ? { ...MIGRATIONS, [LEGACY_HIERARCHY]: hierarchyMigration } : MIGRATIONS,
+	);
 }
 
 /**
@@ -357,7 +376,7 @@ export async function getMigrationStatus(
 	db: Kysely<Database>,
 	options?: MigrationOptions,
 ): Promise<MigrationStatus> {
-	const migrator = createMigrator(db, options);
+	const migrator = await migratorForDatabase(db, options);
 
 	const migrations = await migrator.getMigrations();
 
@@ -456,7 +475,7 @@ const MIGRATION_TABLE_MISSING_PATTERN = new RegExp(
 export async function getAppliedMigrationCount(db: Kysely<Database>): Promise<number | null> {
 	try {
 		const result = await sql<{ count: number }>`
-			SELECT COUNT(*) as count FROM ${sql.ref(MIGRATION_TABLE)}
+			SELECT COUNT(*) as count FROM ${sql.ref(MIGRATION_TABLE)} WHERE name <> ${LEGACY_HIERARCHY}
 		`.execute(db);
 		return Number(result.rows[0]?.count ?? 0);
 	} catch (error) {
@@ -479,12 +498,20 @@ export async function isLatestMigrationApplied(
 	db: Kysely<Database>,
 	options?: Pick<MigrationOptions, "migrationTableSchema">,
 ): Promise<boolean | null> {
+	return isMigrationApplied(db, LATEST_MIGRATION, options);
+}
+
+async function isMigrationApplied(
+	db: Kysely<Database>,
+	name: string,
+	options?: Pick<MigrationOptions, "migrationTableSchema">,
+): Promise<boolean | null> {
 	const table = options?.migrationTableSchema
 		? sql`${sql.ref(options.migrationTableSchema)}.${sql.ref(MIGRATION_TABLE)}`
 		: sql.ref(MIGRATION_TABLE);
 	try {
 		const result = await sql<{ ok: number }>`
-			SELECT 1 AS ok FROM ${table} WHERE name = ${LATEST_MIGRATION} LIMIT 1
+			SELECT 1 AS ok FROM ${table} WHERE name = ${name} LIMIT 1
 		`.execute(db);
 		return result.rows.length > 0;
 	} catch (error) {
@@ -581,7 +608,11 @@ export async function getExactMigrationStatus(
 	const appliedNames = new Set(rows.map((row) => row.name));
 	const knownApplied = MIGRATION_NAMES.filter((name) => appliedNames.has(name));
 	const pending = MIGRATION_NAMES.filter((name) => !appliedNames.has(name));
-	const knownNames = new Set(MIGRATION_NAMES);
+	if (appliedNames.has(LEGACY_HIERARCHY)) {
+		knownApplied.push(LEGACY_HIERARCHY);
+		knownApplied.sort();
+	}
+	const knownNames = new Set([...MIGRATION_NAMES, LEGACY_HIERARCHY]);
 	const unknownApplied = [...appliedNames].filter((name) => !knownNames.has(name)).toSorted();
 
 	return { knownApplied, pending, unknownApplied };
@@ -648,7 +679,7 @@ export async function runMigrations(
 		await assertWithinContentRowLimit(db, options.contentRowLimit, options);
 	}
 
-	const migrator = createMigrator(db, options);
+	const migrator = await migratorForDatabase(db, options);
 
 	const { error, results } = await migrator.migrateToLatest();
 
@@ -700,7 +731,7 @@ export async function rollbackMigration(
 	db: Kysely<Database>,
 	options?: MigrationOptions,
 ): Promise<{ rolledBack: string | null }> {
-	const migrator = createMigrator(db, options);
+	const migrator = await migratorForDatabase(db, options);
 
 	const { error, results } = await migrator.migrateDown();
 

@@ -1,4 +1,4 @@
-import { Permissions } from "@emdash-cms/auth";
+import { hasPermission, toRoleLevel } from "@emdash-cms/auth";
 import { type Kysely, type RawBuilder, sql } from "kysely";
 import { ulid } from "ulidx";
 
@@ -10,6 +10,7 @@ import {
 	ContentRepository,
 	type ContentRevisionPrecondition,
 } from "../database/repositories/content.js";
+import { contentRedirectPath, redirectPathVariants } from "../database/repositories/redirect.js";
 import { createRevisionId, RevisionRepository } from "../database/repositories/revision.js";
 import {
 	ContentMutationConflictError,
@@ -20,13 +21,13 @@ import {
 import type { Database } from "../database/types.js";
 import { validateIdentifier } from "../database/validate.js";
 import { getI18nConfig } from "../i18n/config.js";
-import { interpolateUrlPattern } from "../i18n/resolve.js";
 import { invalidateCollectionCache } from "../object-cache/index.js";
 import {
 	readStagedReferences,
 	readStagedReferenceBaselines,
 	type StagedReferences,
 } from "../references/staged.js";
+import { notifyEntryGroups, notifyRoom } from "../rooms/notifications.js";
 import { contentBatchFence, executeFencedContentBatch } from "./atomic.js";
 import { resolveHierarchyPaths, type HierarchyEdge } from "./paths.js";
 
@@ -38,6 +39,7 @@ interface HierarchyRow {
 	locale: string;
 	version: number;
 	deleted_at: string | null;
+	published_at: string | null;
 	draft_revision_id: string | null;
 	live_revision_id: string | null;
 	author_id: string | null;
@@ -105,7 +107,7 @@ export async function loadHierarchyState(
 	const fingerprint = snapshot.rows[0]?.snapshot;
 	if (!fingerprint) throw new Error("Unable to read hierarchy snapshot");
 	const rows = (
-		await sql<HierarchyRow>`SELECT id, translation_group, slug, status, locale, version, deleted_at, draft_revision_id, live_revision_id, author_id FROM ${sql.ref(table)} ORDER BY id`.execute(
+		await sql<HierarchyRow>`SELECT id, translation_group, slug, status, locale, version, deleted_at, published_at, draft_revision_id, live_revision_id, author_id FROM ${sql.ref(table)} ORDER BY id`.execute(
 			db,
 		)
 	).rows;
@@ -207,7 +209,7 @@ export async function publishHierarchicalContent(
 	if (!rootRow || rootRow.version !== root.version) throw new ContentMutationConflictError();
 	if (!root.translationGroup) throw new EmDashValidationError("The entry has no translation group");
 	const revisions = new RevisionRepository(db);
-	const pending = root.draftRevisionId ? await revisions.findById(root.draftRevisionId) : null;
+	const pending = root.draftRevisionId ? await revisions.findDraftBase(root.draftRevisionId) : null;
 	if (pending && (pending.collection !== collection || pending.entryId !== root.id))
 		throw new EmDashValidationError("Draft revision does not belong to this entry");
 	const data =
@@ -244,14 +246,22 @@ export async function publishHierarchicalContent(
 	);
 	if (
 		options.actor &&
-		options.actor.role < Permissions["content:publish_any"] &&
+		!hasPermission(
+			{ id: options.actor.id, role: toRoleLevel(options.actor.role) },
+			"content:publish_any",
+			{ collection },
+		) &&
 		changed.some((row) => row.id !== root.id && row.author_id !== options.actor!.id)
 	) {
 		throw new EmDashValidationError(
 			"Moving this subtree requires permission to publish its other authors' entries",
 		);
 	}
-	const fields = await new ContentDatetimeNormalizer(db).writableFieldSlugs(collection);
+	const datetimes = new ContentDatetimeNormalizer(db);
+	const fields = await datetimes.writableFieldSlugs(collection);
+	const publishedAt = options.publishedAt
+		? await datetimes.normalizeValue(collection, options.publishedAt)
+		: (root.publishedAt ?? now);
 	const publishedData = Object.fromEntries(
 		Object.entries(data).filter(([key]) => fields.has(key) && !key.startsWith("_")),
 	);
@@ -276,7 +286,7 @@ export async function publishHierarchicalContent(
 				sql`draft_revision_id = NULL`,
 				sql`status = 'published'`,
 				sql`scheduled_at = NULL`,
-				sql`published_at = ${options.publishedAt ?? root.publishedAt ?? now}`,
+				sql`published_at = ${publishedAt}`,
 				sql`updated_at = ${now}`,
 				sql`version = version + 1`,
 			];
@@ -293,6 +303,8 @@ export async function publishHierarchicalContent(
 	const statements: RawBuilder<unknown>[] = [];
 	const snapshot: Record<string, unknown> = { ...data, _slug: rootPath };
 	const publishedSelections: StagedReferences = {};
+	const hierarchyReferences = new Set<string>();
+	const otherReferences = new Map<string, Set<string>>();
 	for (const field of (await referenceFieldConstraints(db, collection)).values()) {
 		if (field.relation === config.hierarchyRelation) {
 			publishedSelections[field.slug] = edges
@@ -326,6 +338,23 @@ export async function publishHierarchicalContent(
 			: liveGroups;
 		publishedSelections[field.slug] = groups;
 		if (!requested || options.activate) continue;
+		if (
+			groups.length !== liveGroups.length ||
+			groups.some((group, index) => group !== liveGroups[index])
+		) {
+			hierarchyReferences.add(root.translationGroup);
+			const relation = await db
+				.selectFrom("_emdash_relations")
+				.select(["parent_collection", "child_collection"])
+				.where("id", "=", field.relationId)
+				.executeTakeFirstOrThrow();
+			const far =
+				field.relationSide === "child" ? relation.parent_collection : relation.child_collection;
+			const affected = otherReferences.get(far) ?? new Set<string>();
+			for (const group of groups) if (!liveGroups.includes(group)) affected.add(group);
+			for (const group of liveGroups) if (!groups.includes(group)) affected.add(group);
+			otherReferences.set(far, affected);
+		}
 		for (const group of liveGroups.filter((candidate) => !groups.includes(candidate))) {
 			statements.push(sql`DELETE FROM _emdash_content_references WHERE relation_id = ${field.relationId}
 				AND ${sql.ref(column)} = ${root.translationGroup} AND ${sql.ref(opposite)} = ${group} AND ${applied}`);
@@ -349,9 +378,15 @@ export async function publishHierarchicalContent(
 	}
 	snapshot._references = publishedSelections;
 	delete snapshot._referencesBaseline;
+	const source =
+		pending && !(options.activate && root.status === "published")
+			? pending
+			: root.liveRevisionId
+				? await revisions.findDraftBase(root.liveRevisionId)
+				: null;
 	const prepare = [
-		sql`INSERT INTO revisions (id, collection, entry_id, data, author_id)
-		SELECT ${newRevision}, ${collection}, ${root.id}, ${JSON.stringify(snapshot)}, ${root.authorId}
+		sql`INSERT INTO revisions (id, collection, entry_id, data, author_id, kind, edited_by)
+		SELECT ${newRevision}, ${collection}, ${root.id}, ${JSON.stringify(snapshot)}, ${source ? source.authorId : root.authorId}, ${source?.kind ?? null}, ${source?.editedBy ? JSON.stringify(source.editedBy) : null}
 		WHERE ${baseline} = ${state.fingerprint}`,
 	];
 	for (const row of changed) {
@@ -410,8 +445,8 @@ export async function publishHierarchicalContent(
 			!(row.id === root.id && pointer === "draft_revision_id")
 		) {
 			const replacement = createRevisionId();
-			statements.push(sql`INSERT INTO revisions (id, collection, entry_id, data, author_id)
-				SELECT ${replacement}, ${collection}, ${row.id}, ${JSON.stringify({ ...pendingRevision.data, _slug: path })}, ${pendingRevision.authorId} WHERE ${applied}`);
+			statements.push(sql`INSERT INTO revisions (id, collection, entry_id, data, author_id, kind, edited_by)
+				SELECT ${replacement}, collection, entry_id, ${JSON.stringify({ ...pendingRevision.data, _slug: path })}, author_id, kind, edited_by FROM revisions WHERE id = ${pendingRevision.id} AND ${applied}`);
 			statements.push(
 				sql`UPDATE ${sql.ref(table)} SET draft_revision_id = ${replacement} WHERE id = ${row.id} AND ${applied}`,
 			);
@@ -421,6 +456,10 @@ export async function publishHierarchicalContent(
 	for (const previous of state.edges) {
 		const key = JSON.stringify([previous.parent_group, previous.child_group]);
 		const next = remaining.get(key);
+		if (!next || next.order !== previous.sort_order) {
+			hierarchyReferences.add(previous.parent_group);
+			hierarchyReferences.add(previous.child_group);
+		}
 		if (!next) {
 			statements.push(sql`DELETE FROM _emdash_content_references
 				WHERE relation_id = ${state.relation.id} AND parent_group = ${previous.parent_group}
@@ -433,46 +472,53 @@ export async function publishHierarchicalContent(
 		remaining.delete(key);
 	}
 	for (const edge of remaining.values()) {
+		hierarchyReferences.add(edge.parent);
+		hierarchyReferences.add(edge.child);
 		statements.push(sql`INSERT INTO _emdash_content_references (id, relation_id, parent_group, child_group, sort_order, created_at)
 			SELECT ${ulid()}, ${state.relation.id}, ${edge.parent}, ${edge.child}, ${edge.order}, ${now} WHERE ${applied}`);
 	}
 	// Native redirect constraints reject collisions and loops inside the same batch.
 	for (const row of changed.filter((entry) => entry.status === "published" && entry.slug)) {
-		const oldUrl = interpolateUrlPattern({
+		const oldUrl = contentRedirectPath({
 			pattern:
 				config.previousUrlPattern !== undefined ? config.previousUrlPattern : config.urlPattern,
 			collection,
 			slug: row.slug!,
 			id: row.id,
+			date: row.published_at,
 		});
-		const newUrl = interpolateUrlPattern({
+		const newUrl = contentRedirectPath({
 			pattern: config.urlPattern,
 			collection,
 			slug: paths.get(row.id)!,
 			id: row.id,
+			date: row.id === root.id && !options.activate ? publishedAt : row.published_at,
 		});
+		if (oldUrl === newUrl) continue;
+		const oldPaths = redirectPathVariants(oldUrl);
+		const newPaths = redirectPathVariants(newUrl);
 		const manual = await db
 			.selectFrom("_emdash_redirects")
 			.select("source")
 			.where("auto", "=", 0)
 			.where("is_pattern", "=", 0)
-			.where("source", "in", [oldUrl, newUrl])
+			.where("source", "in", [...oldPaths, ...newPaths])
 			.executeTakeFirst();
 		if (manual)
 			throw new EmDashValidationError(
 				`Resolve the manually managed redirect at '${manual.source}' before moving this page`,
 			);
 		statements.push(
-			sql`DELETE FROM _emdash_redirects WHERE source = ${newUrl} AND auto = 1 AND ${applied}`,
+			sql`DELETE FROM _emdash_redirects WHERE source IN (${sql.join(newPaths)}) AND auto = 1 AND ${applied}`,
 		);
 		statements.push(
-			sql`UPDATE _emdash_redirects SET destination = ${newUrl}, updated_at = ${now} WHERE destination = ${oldUrl} AND auto = 1 AND ${applied}`,
+			sql`UPDATE _emdash_redirects SET destination = ${newUrl}, updated_at = ${now} WHERE destination IN (${sql.join(oldPaths)}) AND auto = 1 AND ${applied}`,
 		);
 		statements.push(sql`INSERT INTO _emdash_redirects (id, source, destination, type, is_pattern, enabled, hits, auto, group_name, config_revision, source_guard, write_generation, created_at, updated_at)
 			SELECT ${ulid()}, ${oldUrl}, ${newUrl}, 301, 0, 1, 0, 1, 'Auto: slug change', ${ulid()}, 1, 0, ${now}, ${now}
-			WHERE ${applied} AND NOT EXISTS (SELECT 1 FROM _emdash_redirects WHERE source = ${oldUrl})`);
+			WHERE ${applied} AND NOT EXISTS (SELECT 1 FROM _emdash_redirects WHERE source IN (${sql.join(oldPaths)}))`);
 		statements.push(
-			sql`UPDATE _emdash_redirects SET destination = ${newUrl}, updated_at = ${now} WHERE source = ${oldUrl} AND auto = 1 AND ${applied}`,
+			sql`UPDATE _emdash_redirects SET destination = ${newUrl}, updated_at = ${now} WHERE source IN (${sql.join(oldPaths)}) AND auto = 1 AND ${applied}`,
 		);
 	}
 	if (options.activate) {
@@ -488,6 +534,14 @@ export async function publishHierarchicalContent(
 		statements,
 	}));
 	invalidateCollectionCache(collection);
+	notifyRoom({ collection, id: root.id }, options.activate ? [] : ["publishedAt"]);
+	for (const row of changed) if (row.id !== root.id) notifyRoom({ collection, id: row.id });
+	if (hierarchyReferences.size)
+		await notifyEntryGroups(db, collection, [...hierarchyReferences], ["references"]);
+	for (const [far, groups] of otherReferences) {
+		if (far !== collection) invalidateCollectionCache(far);
+		if (groups.size) await notifyEntryGroups(db, far, [...groups], ["references"]);
+	}
 	const updated = await new ContentRepository(db).findById(collection, root.id);
 	if (!updated) throw new Error("Published entry not found");
 	return updated;

@@ -108,7 +108,6 @@ interface LoadedState {
 	record: RoomRecord;
 	checkpoint: Y.Snapshot;
 	fields: DocumentField[];
-	pluginTypes: string[];
 	/** Fields touched since the last checkpoint. */
 	pending: Set<string>;
 	/** Emitted updates not yet stored. */
@@ -626,7 +625,6 @@ export class Room {
 			record,
 			checkpoint,
 			fields: documentFields(entry?.fields ?? []),
-			pluginTypes: entry?.pluginTypes ?? [],
 			pending,
 			buffer: [],
 			mergeUpdates: [],
@@ -1096,13 +1094,12 @@ export class Room {
 			decisions.push([field, decision]);
 		}
 		state.fields = fields;
-		state.pluginTypes = entry.pluginTypes;
 		const written: Record<string, string> = {};
 		const kept: string[] = [];
 		for (const [field, decision] of decisions) {
 			if (decision === "keep-document") kept.push(field.slug);
 			if (decision !== "write") continue;
-			if (!writeField(state.doc, field, values[field.slug], entry.pluginTypes, MERGE_ORIGIN))
+			if (!writeField(state.doc, field, values[field.slug], entry.pluginBlocks, MERGE_ORIGIN))
 				continue;
 			const hash = tryHashField(state.doc, field);
 			if (hash === null) kept.push(field.slug);

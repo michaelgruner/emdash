@@ -28,10 +28,18 @@ const TOP_LEVEL_BLOCKS = new Set([
 	"gallery",
 	"horizontalRule",
 	"pluginBlock",
+	"pluginContainer",
 ]);
 
 /** The nodes that can hold a node that owns a key. */
-const KEYED_CONTAINERS = new Set(["blockquote", "bulletList", "orderedList", "listItem"]);
+const KEYED_CONTAINERS = new Set([
+	"blockquote",
+	"bulletList",
+	"orderedList",
+	"listItem",
+	"pluginContainer",
+	"pluginContent",
+]);
 
 /**
  * Whether `node`, a child of `parent`, holds the `_key` of a Portable Text
@@ -43,7 +51,9 @@ export function ownsPortableTextKey(
 	parent: ProseMirrorNode | null,
 ): boolean {
 	if (!parent) return false;
-	if (parent.type === parent.type.schema.topNodeType) return TOP_LEVEL_BLOCKS.has(node.type.name);
+	if (parent.type === parent.type.schema.topNodeType || parent.type.name === "pluginContent") {
+		return TOP_LEVEL_BLOCKS.has(node.type.name);
+	}
 	if (node.type.name !== "paragraph") return false;
 	return parent.type.name === "listItem" || parent.type.name === "blockquote";
 }

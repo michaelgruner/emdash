@@ -12,13 +12,17 @@ import {
 	PORTABLE_TEXT_KEY_ATTR,
 	PORTABLE_TEXT_SPAN_MARK,
 } from "../components/editor/portableTextIdentity.js";
-import type { PluginBlockDef } from "../components/editor/PluginBlockNode.js";
-import { editablePluginNode, serializePluginContainer, type PluginContentNode } from "../lib/plugin-content.js";
 import { htmlBlockFields } from "../html-block.js";
 import { normalizeAdjacentLinks } from "../internal/portable-text-links.js";
 import { isVideoBlock, videoBlockFields, videoNodeAttrs } from "../internal/video-block.js";
 import { equalJsonValues } from "../lib/json-values.js";
 import { canonicalMediaProviderId, localMediaFileUrl } from "../lib/media-utils.js";
+import type { PluginContentDefinition } from "../lib/plugin-content.js";
+import {
+	editablePluginNode,
+	serializePluginContainer,
+	type PluginContentNode,
+} from "../lib/plugin-content.js";
 import {
 	UnsupportedPortableTextMarksError,
 	assertPortableTextMarksSupported,
@@ -793,7 +797,13 @@ function convertPMNode(
 		}
 
 		case "pluginContainer":
-			return convertPMNode(serializePluginContainer(node as PluginContentNode, (content) => prosemirrorToPortableText({ type: "doc", content })), path, claimKey);
+			return convertPMNode(
+				serializePluginContainer(node as PluginContentNode, (content) =>
+					prosemirrorToPortableText({ type: "doc", content }),
+				),
+				path,
+				claimKey,
+			);
 
 		case "pluginBlock": {
 			const attrs = node.attrs ?? {};
@@ -1103,17 +1113,30 @@ function isCodeBlock(block: PortableTextBlock): block is PortableTextCodeBlock {
 export function portableTextToProsemirror(
 	blocks: PortableTextBlock[],
 	pluginTypes: ReadonlySet<string> = new Set(),
-	pluginDefinitions: readonly PluginBlockDef[] = [],
+	pluginDefinitions: readonly PluginContentDefinition[] = [],
 ): {
 	type: "doc";
 	content: unknown[];
 } {
-	if (!blocks || blocks.length === 0) {
-		return {
-			type: "doc",
-			content: [{ type: "paragraph" }],
-		};
+	const content = portableTextBlockNodes(blocks, pluginTypes, pluginDefinitions);
+	// The editor keeps an empty paragraph after a final block, and a document
+	// loads in the shape the editor's normalizers give it.
+	if (content.at(-1)?.type !== "paragraph") {
+		content.push({ type: "paragraph" });
 	}
+	return normalizeOrderedListJson({
+		type: "doc",
+		content,
+	});
+}
+
+/** Convert a block sequence without adding the document-level trailing paragraph. */
+export function portableTextBlockNodes(
+	blocks: PortableTextBlock[],
+	pluginTypes: ReadonlySet<string>,
+	pluginDefinitions: readonly PluginContentDefinition[],
+): PluginContentNode[] {
+	if (!blocks?.length) return [{ type: "paragraph" }];
 	assertPortableTextMarksSupported(blocks);
 
 	const content: unknown[] = [];
@@ -1167,15 +1190,7 @@ export function portableTextToProsemirror(
 		}
 	}
 
-	// The editor keeps an empty paragraph after a final block, and a document
-	// loads in the shape the editor's normalizers give it.
-	if ((content.at(-1) as PortableTextProseMirrorNode | undefined)?.type !== "paragraph") {
-		content.push({ type: "paragraph" });
-	}
-	return normalizeOrderedListJson({
-		type: "doc",
-		content: content as PortableTextProseMirrorNode[],
-	});
+	return content as PluginContentNode[];
 }
 
 function getListMetadata(
@@ -1208,7 +1223,7 @@ function convertPTBlock(
 	block: PortableTextBlock,
 	path: string,
 	pluginTypes: ReadonlySet<string>,
-	pluginDefinitions: readonly PluginBlockDef[],
+	pluginDefinitions: readonly PluginContentDefinition[],
 ): unknown {
 	switch (block._type) {
 		case "block": {
@@ -1412,7 +1427,7 @@ function convertPTQuote(blocks: PortableTextTextBlock[]): unknown {
 function convertCustomBlock(
 	block: PortableTextBlock,
 	pluginTypes: ReadonlySet<string>,
-	pluginDefinitions: readonly PluginBlockDef[],
+	pluginDefinitions: readonly PluginContentDefinition[],
 ): unknown {
 	const record = block as Record<string, unknown>;
 	const definition = pluginDefinitions.find((item) => item.type === block._type);
@@ -1436,12 +1451,8 @@ function convertCustomBlock(
 		},
 	};
 	return definition?.content
-		? editablePluginNode(
-				node,
-				definition,
-				(body) =>
-					portableTextToProsemirror(body as PortableTextBlock[], pluginTypes, pluginDefinitions)
-						.content as PluginContentNode[],
+		? editablePluginNode(node, definition, (body) =>
+				portableTextBlockNodes(body as PortableTextBlock[], pluginTypes, pluginDefinitions),
 			)
 		: node;
 }

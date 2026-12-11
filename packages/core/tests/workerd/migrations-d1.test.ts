@@ -7,6 +7,7 @@ import { normalizeDatetimeStorage } from "../../src/database/datetime-storage.js
 import { up as up016 } from "../../src/database/migrations/016_api_tokens.js";
 import { up as up036 } from "../../src/database/migrations/036_i18n_menus_and_taxonomies.js";
 import { up as up078 } from "../../src/database/migrations/078_menu_item_translation_groups.js";
+import { up as legacyHierarchy } from "../../src/database/migrations/092_collection_hierarchy.js";
 import {
 	MIGRATION_COUNT,
 	MIGRATION_NAMES,
@@ -60,6 +61,37 @@ describe("core migrations on D1", () => {
 		expect(status.pending).toEqual([]);
 		expect(status.unknownApplied).toEqual([]);
 		expect(status.knownApplied).toHaveLength(MIGRATION_COUNT);
+	});
+
+	it("upgrades the 1.4 fork without losing the configured hierarchy", async () => {
+		await migrateThrough("091_redirect_artifacts");
+		await legacyHierarchy(db);
+		await sql`INSERT INTO _emdash_migrations (name, timestamp) VALUES ('092_collection_hierarchy', ${new Date().toISOString()})`.execute(
+			db,
+		);
+		await sql`INSERT INTO _emdash_collections (id, slug, label, hierarchy_relation) VALUES ('docs', 'docs', 'Docs', 'docs_navigation')`.execute(
+			db,
+		);
+		const { applied } = await runMigrations(db);
+		expect(applied).toEqual(
+			MIGRATION_NAMES.slice(MIGRATION_NAMES.indexOf("092_plugin_kv_options")),
+		);
+		expect(
+			await db
+				.selectFrom("_emdash_collections")
+				.select("hierarchy_relation")
+				.where("slug", "=", "docs")
+				.executeTakeFirstOrThrow(),
+		).toEqual({ hierarchy_relation: "docs_navigation" });
+		expect(await getExactMigrationStatus(db)).toMatchObject({ unknownApplied: [], pending: [] });
+		expect((await runMigrations(db)).applied).toEqual([]);
+	});
+
+	it("adds hierarchy to an already up-to-date upstream database", async () => {
+		await migrateThrough("101_verify_setup_owner_email");
+		expect(await listColumns(db, "_emdash_collections")).not.toContain("hierarchy_relation");
+		expect((await runMigrations(db)).applied).toEqual(["102_collection_hierarchy"]);
+		expect(await listColumns(db, "_emdash_collections")).toContain("hierarchy_relation");
 	});
 
 	it("applies nothing on a second run", async () => {

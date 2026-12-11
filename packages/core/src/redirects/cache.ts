@@ -34,6 +34,8 @@ import {
 } from "./patterns.js";
 
 export interface RedirectRule {
+	/** A later content move can reclaim this source URL. */
+	noStore?: true;
 	id: string;
 	source: string;
 	destination: string;

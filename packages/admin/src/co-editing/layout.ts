@@ -8,6 +8,7 @@
 import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
+import type { PluginContentDefinition } from "../lib/plugin-content.js";
 import { findUnsupportedPortableTextMarks } from "../lib/portable-text-marks.js";
 import {
 	portableTextToProsemirror,
@@ -79,10 +80,10 @@ export function writeField(
 	doc: Y.Doc,
 	field: LayoutField,
 	value: unknown,
-	pluginTypes: readonly string[],
+	pluginBlocks: readonly PluginContentDefinition[],
 	origin: unknown,
 ): boolean {
-	const write = fieldWrite(field, value, pluginTypes);
+	const write = fieldWrite(field, value, pluginBlocks);
 	if (!write) return false;
 	doc.transact(() => write(doc), origin);
 	return true;
@@ -95,7 +96,7 @@ export function writeField(
 export function fieldWrite(
 	field: LayoutField,
 	value: unknown,
-	pluginTypes: readonly string[],
+	pluginBlocks: readonly PluginContentDefinition[],
 ): ((doc: Y.Doc) => void) | null {
 	if (field.type !== "portableText") {
 		return (doc) => {
@@ -104,7 +105,7 @@ export function fieldWrite(
 			else map.set(field.slug, value);
 		};
 	}
-	const node = editorNode(value, new Set(pluginTypes));
+	const node = editorNode(value, pluginBlocks);
 	if (!node) return null;
 	return (doc) => {
 		updateYFragmentInPlace(doc, doc.getXmlFragment(fragmentName(field.slug)), node, {
@@ -150,12 +151,21 @@ export function fragmentName(slug: string): string {
 	return `${FRAGMENT_PREFIX}${slug}`;
 }
 
-function editorNode(value: unknown, pluginTypes: ReadonlySet<string>): EditorNode | null {
+function editorNode(
+	value: unknown,
+	pluginBlocks: readonly PluginContentDefinition[],
+): EditorNode | null {
 	if (value != null && !Array.isArray(value)) return null;
 	const blocks: PortableTextBlock[] = value ?? [];
 	if (findUnsupportedPortableTextMarks(blocks).length > 0) return null;
 	try {
-		return editorSchema().nodeFromJSON(portableTextToProsemirror(blocks, pluginTypes));
+		return editorSchema().nodeFromJSON(
+			portableTextToProsemirror(
+				blocks,
+				new Set(pluginBlocks.map((block) => block.type)),
+				pluginBlocks,
+			),
+		);
 	} catch {
 		return null;
 	}

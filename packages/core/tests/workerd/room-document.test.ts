@@ -11,7 +11,7 @@ const span = (key: string, text: string, marks: string[] = []) => ({
 	marks,
 });
 
-const PLUGIN_TYPES = ["callout"];
+const PLUGIN_BLOCKS = [{ type: "callout" }];
 
 const FIELDS = [
 	{ slug: "title", type: "string" as const },
@@ -231,10 +231,10 @@ describe("room documents in workerd", () => {
 			data: ENTRY_DATA,
 			fields: FIELDS,
 			slug: "hello-world",
-			pluginTypes: PLUGIN_TYPES,
+			pluginBlocks: PLUGIN_BLOCKS,
 		});
-		writeField(doc, { slug: "body", type: "portableText" }, MERGED_BODY, PLUGIN_TYPES, "merge");
-		writeField(doc, { slug: "title", type: "string" }, "Hello again", PLUGIN_TYPES, "merge");
+		writeField(doc, { slug: "body", type: "portableText" }, MERGED_BODY, PLUGIN_BLOCKS, "merge");
+		writeField(doc, { slug: "title", type: "string" }, "Hello again", PLUGIN_BLOCKS, "merge");
 		const fields = readFields(doc, documentFields(FIELDS));
 		expect(fields).toEqual(NODE_FIELDS);
 		expect(hashValue(fields)).toBe(NODE_HASH);

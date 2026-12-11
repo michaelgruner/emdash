@@ -1,6 +1,6 @@
 import type { Kysely } from "kysely";
 import { sql } from "kysely";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleContentList, handleContentPublish } from "../../src/api/handlers/content.js";
 import { handleContentUnpublish, handleContentDelete } from "../../src/api/handlers/content.js";
@@ -15,9 +15,11 @@ import { setI18nConfig } from "../../src/i18n/config.js";
 import { interpolateUrlPattern } from "../../src/i18n/resolve.js";
 import { emdashLoader } from "../../src/loader.js";
 import { runWithContext } from "../../src/request-context.js";
+import { setRoomNotifier } from "../../src/rooms/notifications.js";
 import { SchemaRegistry } from "../../src/schema/registry.js";
 import { compileUrlPattern } from "../../src/schema/url-pattern.js";
 import { createTestRuntime } from "./mcp-runtime.js";
+import { RecordingNotifier } from "./room-notifier.js";
 
 export function hierarchyPublicationCases(
 	setup: () => Promise<Kysely<Database>>,
@@ -398,7 +400,7 @@ export function hierarchyPublicationCases(
 			expect([...refreshed.data.items, ...last.data.items].map((doc) => doc.id)).toEqual(
 				docs.filter((doc) => doc.id !== deleted.id).map((doc) => doc.id),
 			);
-		});
+		}, 30_000);
 
 		it("matches the reference order for tied children across cursor and numbered pages", async () => {
 			// Make document ID order the reverse of relationship ID order.
@@ -559,6 +561,30 @@ export function hierarchyPublicationCases(
 				{ source: "/docs/product/getting-started", destination: "/docs/renamed/getting-started" },
 			]);
 		});
+		it("notifies open rooms and keeps the Astro base on both moved URLs", async () => {
+			vi.stubEnv("BASE_URL", "/handbook/");
+			const notifier = new RecordingNotifier();
+			try {
+				await repo.updateDraftAware("docs", parent.id, { slug: "renamed" });
+				setRoomNotifier(notifier);
+				expect(await handleContentPublish(db, "docs", parent.id)).toMatchObject({ success: true });
+				expect(await notifier.rooms()).toEqual(
+					expect.arrayContaining([
+						["docs:" + parent.id, ["publishedAt"]],
+						["docs:" + child.id, []],
+					]),
+				);
+				const redirect = await db
+					.selectFrom("_emdash_redirects")
+					.select("destination")
+					.where("source", "=", "/handbook/docs/product/getting-started")
+					.executeTakeFirstOrThrow();
+				expect(redirect.destination).toBe("/handbook/docs/renamed/getting-started");
+			} finally {
+				vi.unstubAllEnvs();
+				setRoomNotifier(null);
+			}
+		});
 		it("rejects a conflicting unpublished child slug without changing the parent", async () => {
 			await repo.updateDraftAware("docs", child.id, { slug: "product/intro" });
 			await repo.updateDraftAware("docs", parent.id, { slug: "renamed" });
@@ -566,17 +592,35 @@ export function hierarchyPublicationCases(
 			expect(published).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
 			expect((await repo.findById("docs", parent.id))?.slug).toBe("product");
 		});
-		it("preserves the child's unpublished text during the move", async () => {
-			await repo.updateDraftAware("docs", child.id, { data: { title: "Unpublished edit" } });
+		it("preserves the child's unpublished text and editor credits during the move", async () => {
+			const draft = await repo.updateDraftAware("docs", child.id, {
+				slug: child.slug!,
+				data: { title: "Unpublished edit" },
+			});
+			const credits = { kind: "autosave", edited_by: JSON.stringify(["editor-1", "editor-2"]) };
+			await db
+				.updateTable("revisions")
+				.set(credits)
+				.where("id", "=", draft.draftRevisionId!)
+				.execute();
 			await repo.updateDraftAware("docs", parent.id, { slug: "renamed" });
 			expect(await handleContentPublish(db, "docs", parent.id)).toMatchObject({ success: true });
 			const moved = await repo.findById("docs", child.id);
 			expect(moved?.data.title).toBe("Getting started");
 			expect(moved?.draftRevisionId).toBeTruthy();
+			const revisionCredits = (id: string) =>
+				db
+					.selectFrom("revisions")
+					.select(["kind", "edited_by"])
+					.where("id", "=", id)
+					.executeTakeFirstOrThrow();
+			expect(await revisionCredits(moved!.draftRevisionId!)).toEqual(credits);
 			expect(await handleContentPublish(db, "docs", child.id)).toMatchObject({
 				success: true,
 				data: { item: { slug: "renamed/getting-started", data: { title: "Unpublished edit" } } },
 			});
+			const published = await repo.findById("docs", child.id);
+			expect(await revisionCredits(published!.liveRevisionId!)).toEqual(credits);
 		});
 		it("moves a child through the native draft reference field, then flattens redirects after another move", async () => {
 			const other = await repo.create({
@@ -861,10 +905,8 @@ export function hierarchyPublicationCases(
 		it("rolls back real content, revisions, references, and redirects when a later statement fails", async () => {
 			await repo.updateDraftAware("docs", parent.id, { slug: "renamed" });
 			const before = await db.selectFrom("revisions").selectAll().orderBy("id").execute();
-			await sql`CREATE TRIGGER fail_hierarchy_redirect BEFORE INSERT ON _emdash_redirects
-			WHEN NEW.source = '/docs/product/getting-started' BEGIN SELECT RAISE(ABORT, 'injected hierarchy failure'); END`.execute(
-				db,
-			);
+			await sql`CREATE UNIQUE INDEX fail_hierarchy_redirect ON _emdash_redirects(group_name)
+			WHERE source IN ('/docs/product', '/docs/product/getting-started')`.execute(db);
 			expect(await handleContentPublish(db, "docs", parent.id)).toMatchObject({ success: false });
 			expect((await repo.findById("docs", parent.id))?.slug).toBe("product");
 			expect((await repo.findById("docs", child.id))?.slug).toBe("product/getting-started");

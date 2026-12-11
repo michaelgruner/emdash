@@ -144,11 +144,7 @@ import {
 	dropsDisplayHeight,
 	localMediaFileUrl,
 } from "../lib/media-utils.js";
-import {
-	editablePluginNode,
-	pluginBlockSettings,
-	type PluginContentNode,
-} from "../lib/plugin-content.js";
+import { editablePluginNode, pluginBlockSettings } from "../lib/plugin-content.js";
 import {
 	UnsupportedPortableTextMarksError,
 	findUnsupportedPortableTextMarks,
@@ -157,6 +153,7 @@ import { cn } from "../lib/utils";
 import { UnsafePortableTextTableError } from "../portable-text-table.js";
 import {
 	equalJsonValues,
+	portableTextBlockNodes,
 	portableTextToProsemirror,
 	prosemirrorToPortableText,
 	withoutTrailingEmptyParagraph,
@@ -245,8 +242,8 @@ import {
 	registerPluginBlocks,
 	resolveIcon,
 } from "./editor/PluginBlockNode";
-import { PORTABLE_TEXT_KEY_ATTR } from "./editor/portableTextIdentity.js";
 import { PluginContainerExtension, PluginContentExtension } from "./editor/PluginContentNode.js";
+import { PORTABLE_TEXT_KEY_ATTR } from "./editor/portableTextIdentity.js";
 import { runTableAction } from "./editor/TableActions.js";
 import { createTableCellSafety, type TablePasteRejection } from "./editor/TableCellSafety.js";
 import { createTableClipboard } from "./editor/TableClipboard.js";
@@ -1199,9 +1196,7 @@ function insertPluginBlock(
 			attrs: { blockType: definition.type, id: typeof id === "string" ? id : "", data },
 		},
 		definition,
-		(body) =>
-			portableTextToProsemirror(body as PortableTextBlock[], pluginTypes, definitions)
-				.content as PluginContentNode[],
+		(body) => portableTextBlockNodes(body as PortableTextBlock[], pluginTypes, definitions),
 	);
 	const chain = editor.chain().focus();
 	return position === null
@@ -1287,7 +1282,9 @@ interface PositionedPluginBlock {
 }
 
 function isPluginNode(node: ProseMirrorNode | null): node is ProseMirrorNode {
-	return node !== null && ["pluginBlock", "pluginContainer", "pluginContent"].includes(node.type.name);
+	return (
+		node !== null && ["pluginBlock", "pluginContainer", "pluginContent"].includes(node.type.name)
+	);
 }
 
 function editedPluginBlockAt(editor: Editor, pos: number): EditedPluginBlock | null {
@@ -1341,11 +1338,14 @@ function findPluginBlock(
 		if (block.position === null) return null;
 		const pos = block.position.position;
 		const node = doc.nodeAt(pos);
-		return node?.type.name === block.nodeType && node.attrs.blockType === block.blockType ? { node, pos } : null;
+		return node?.type.name === block.nodeType && node.attrs.blockType === block.blockType
+			? { node, pos }
+			: null;
 	}
 	let match: { node: ProseMirrorNode; pos: number } | null = null;
 	doc.descendants((node, pos) => {
-		if (isPluginNode(node) && node.attrs[PORTABLE_TEXT_KEY_ATTR] === block.key) match = { node, pos };
+		if (isPluginNode(node) && node.attrs[PORTABLE_TEXT_KEY_ATTR] === block.key)
+			match = { node, pos };
 		return !match;
 	});
 	return match;
