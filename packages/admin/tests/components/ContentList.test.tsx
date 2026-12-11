@@ -113,6 +113,7 @@ describe("ContentList", () => {
 		it("expands each product independently and keeps matching child titles linked to separate entries", async () => {
 			const root = (id: string) => makeItem({ id, hasChildren: true, data: { title: id } });
 			const roots = [root("Products")];
+			const productsRequest = Promise.withResolvers<void>();
 			const entries: Record<string, ContentItem[]> = {
 				Products: [root("Camera"), root("Inference")],
 				Camera: [makeItem({ id: "camera-build", data: { title: "Building the Project" } })],
@@ -121,6 +122,7 @@ describe("ContentList", () => {
 			const fetch = vi
 				.spyOn(contentApi, "fetchContentList")
 				.mockImplementation(async (_, params) => {
+					if (params?.hierarchyParent === "Products") await productsRequest.promise;
 					const items = entries[params!.hierarchyParent!]!;
 					return { items, total: items.length };
 				});
@@ -134,6 +136,13 @@ describe("ContentList", () => {
 				const screen = await render(<Browser />);
 				const expand = (title: string) => screen.getByRole("button", { name: "Expand " + title });
 				await expand("Products").click();
+				const loading = screen
+					.getByRole("button", { name: "Collapse Products" })
+					.getByRole("status");
+				await expect.element(loading).toBeVisible();
+				productsRequest.resolve();
+				await expect.element(expand("Camera")).toBeVisible();
+				await expect.element(loading).not.toBeInTheDocument();
 				await expand("Camera").click();
 				await expand("Inference").click();
 				const links = screen.getByRole("link", { name: "Building the Project", exact: true });

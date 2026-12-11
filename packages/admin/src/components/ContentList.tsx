@@ -1669,7 +1669,9 @@ function ContentListItem({
 								aria-busy={hierarchyRow.loading || undefined}
 								onClick={() => toggleBranch?.(item.id)}
 							>
-								{hierarchyRow.expanded ? (
+								{hierarchyRow.loading ? (
+									<Loader size="sm" aria-label={t`Loading...`} />
+								) : hierarchyRow.expanded ? (
 									<CaretDown aria-hidden="true" />
 								) : (
 									<CaretNext aria-hidden="true" />
